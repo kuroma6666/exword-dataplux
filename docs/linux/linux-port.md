@@ -159,7 +159,7 @@
 
 ### 4.1 カーネルのパッチ
 
-既存ファイルの変更は `patches/` に置く。`0001` はボード、`0002`〜`0004` は実験用の USB ネットワーク、`0005` は実験用の microSD。
+既存ファイルの変更は `patches/` に置く。`0001` はボード、`0002`〜`0004` は実験用の USB ネットワーク、`0005` は実験用の microSD、`0006` は実験用の RTC（読むだけ）。
 新規ファイルは `overlay/` に置く。
 全て GPL-2.0-only、先頭に SPDX。
 
@@ -181,6 +181,8 @@
 | `drivers/usb/gadget/udc/r8a66597-udc.c`（`0004`） | DP10 のときだけ、SCKE の後にオフセット `0xc2` へ `0x20` を書く。[linux-hw-notes.md](linux-hw-notes.md) の USB の節 |
 | `arch/sh/boards/Kconfig`（`0005`） | `SH_DP10_SDHI`。実験用で既定は無効。有効のときだけ、`sdhi.c` が SD のホストを、`clock-dp10.c` が仮の値の SDHI クロックを登録する |
 | `boards/mach-dp10/sdhi.c` | SD のホスト（物理 `0x04d00000`）を `renesas_sdhi` に渡す。割込みの要因が分からないので、タイマで状態を読み、仮の割込みからドライバの処理を呼ぶ。カードの検出のビットが立たないので、抜けないスロットとして登録する。[linux-hw-notes.md](linux-hw-notes.md) の SD の節 |
+| `arch/sh/boards/Kconfig`（`0006`） | `SH_DP10_RTC`。実験用で既定は無効。実機では未確認 |
+| `boards/mach-dp10/rtc.c` | RTC（物理 `0x0413fec0`）を読むだけのドライバ。レジスタには書かない。起動時にシステム時刻へ取り込む。[linux-hw-notes.md](linux-hw-notes.md) の RTC の節 |
 
 ### 4.2 メモリ配置と起動の流れ
 
