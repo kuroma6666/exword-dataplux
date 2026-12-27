@@ -12,8 +12,12 @@
  * interrupt-driven build hung on the first key press on hardware, possibly because its
  * acknowledgement wrote only the flag register's high byte and never cleared the low-byte
  * flags, leaving a level request asserted. The experimental path clears the low-byte
- * flags it read (write-1-to-clear) on every scan; whether that is sufficient on hardware,
- * and what registers 0x0e/0x16/0x18 do for the interrupt path, is still unconfirmed.
+ * flags it read (write-1-to-clear) on every scan. On one XD-JTY6030 keys arrived through
+ * the interrupt, but holding a key kept interrupting with no key change, presumably because
+ * the scanner raises the request while a key is down. So the interrupt is used only to
+ * notice the first key going down: it is disabled while any key is held, the words are
+ * polled every 20 ms, and it is enabled again once all keys are up. What registers
+ * 0x0e/0x16/0x18 do for the interrupt path is still unconfirmed.
  * The "symbol" key is a layer key: KEY_FN is reported and, while it is held, the keys in
  * symbol_layer[] send their second code.
  */
@@ -55,7 +59,7 @@
 #ifdef CONFIG_DP10_KEY_IRQ
 #define KY_IRQ		evt2irq(0xbe0)	/* KEY in setup-dp10.c */
 #define FALLBACK_POLL_MS	500	/* safety net while interrupt-driven */
-#define KY_STORM_LIMIT	100	/* changeless interrupts before giving up */
+#define KY_STORM_LIMIT	100	/* changeless all-up interrupts before giving up */
 #define KY_SERVICE_PASSES	8	/* bound on re-reads after acknowledging */
 #endif
 
@@ -100,7 +104,8 @@ struct dp10_keys {
 	bool symbol_held;
 #ifdef CONFIG_DP10_KEY_IRQ
 	bool irq_ok;		/* guarded by lock */
-	unsigned int storm;	/* consecutive interrupts with no key change */
+	bool irq_paused;	/* guarded by lock; disabled while a key is held */
+	unsigned int storm;	/* changeless interrupts with all keys up */
 	spinlock_t lock;	/* serialises interrupt vs fallback poll */
 #endif
 };
@@ -236,20 +241,40 @@ static bool dp10_keys_service(struct dp10_keys *dk)
 	return changed;
 }
 
+/* Only the mapped keys count, so that an unused bit cannot keep the driver polling. */
+static bool dp10_keys_any_held(const struct dp10_keys *dk)
+{
+	unsigned int id;
+
+	for (id = 0; id < KY_IDS; id++)
+		if (dk->keymap[id] && (dk->prev_words[id >> 4] & BIT(id & 15)))
+			return true;
+	return false;
+}
+
 static irqreturn_t dp10_keys_irq(int irq, void *dev_id)
 {
 	struct dp10_keys *dk = dev_id;
 	bool changed = dp10_keys_service(dk);
 	bool give_up = false;
 	unsigned long flags;
+	bool held;
 
 	spin_lock_irqsave(&dk->lock, flags);
+	held = dp10_keys_any_held(dk);
 	if (changed) {
 		dk->storm = 0;
-	} else if (dk->irq_ok && ++dk->storm >= KY_STORM_LIMIT) {
-		/* The request is not dropping: stop taking it and poll. */
+	} else if (!held && dk->irq_ok && ++dk->storm >= KY_STORM_LIMIT) {
+		/* The request is not dropping with all keys up: give up for good. */
 		dk->irq_ok = false;
 		give_up = true;
+		disable_irq_nosync(KY_IRQ);
+		mod_timer(&dk->poll,
+			  jiffies + max(1UL, msecs_to_jiffies(POLL_MS)));
+	}
+	if (held && dk->irq_ok && !dk->irq_paused) {
+		/* Poll until the keys are up; the fallback poll enables it again. */
+		dk->irq_paused = true;
 		disable_irq_nosync(KY_IRQ);
 		mod_timer(&dk->poll,
 			  jiffies + max(1UL, msecs_to_jiffies(POLL_MS)));
@@ -269,9 +294,14 @@ static void dp10_keys_poll(struct timer_list *t)
 
 	dp10_keys_service(dk);
 	/* Rearm under the lock, so that this cannot replace the short interval
-	 * that the interrupt handler sets when it gives up. */
+	 * that the interrupt handler sets when it pauses or gives up. */
 	spin_lock_irqsave(&dk->lock, flags);
-	ms = dk->irq_ok ? FALLBACK_POLL_MS : POLL_MS;
+	if (dk->irq_paused && !dp10_keys_any_held(dk)) {
+		/* The flags were just cleared, so a later change raises a new request. */
+		dk->irq_paused = false;
+		enable_irq(KY_IRQ);
+	}
+	ms = dk->irq_ok && !dk->irq_paused ? FALLBACK_POLL_MS : POLL_MS;
 	mod_timer(&dk->poll, jiffies + max(1UL, msecs_to_jiffies(ms)));
 	spin_unlock_irqrestore(&dk->lock, flags);
 }

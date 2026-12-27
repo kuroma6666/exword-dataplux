@@ -38,9 +38,17 @@ config DP10_KEY_IRQ
 	depends on SH_DP10 && INPUT
 	default n
 	help
-	  Experimental, not confirmed on hardware. Take key changes from
-	  the key scanner interrupt instead of polling every 20 ms, with a
-	  slow fallback poll. The interrupt acknowledgement is not solved
-	  on hardware: an earlier interrupt-driven build hung on the first
-	  key press. Leave this off unless testing that path; with it off
+	  Experimental. Take key changes from the key scanner interrupt
+	  instead of polling every 20 ms, with a slow fallback poll. An
+	  earlier interrupt-driven build hung on the first key press on
+	  hardware. Leave this off unless testing that path; with it off
 	  the driver polls exactly as before.
+
+	  While any key is held, including a long press, the interrupt is
+	  disabled and the keys are polled every 20 ms; the interrupt is
+	  enabled again after all keys are up. If the interrupt keeps
+	  coming with no key change while all keys are up (100 times), it
+	  is turned off and the driver polls every 20 ms until reboot.
+
+	  The pause while keys are held has not been tried on a real
+	  device.
