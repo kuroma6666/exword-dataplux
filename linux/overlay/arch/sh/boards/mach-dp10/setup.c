@@ -2,79 +2,98 @@
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/memblock.h>
+#ifdef CONFIG_SH_DP10_USB_ETH
+#include <linux/delay.h>
+#include <linux/io.h>
+#include <linux/platform_device.h>
+#include <linux/sh_intc.h>
+#include <linux/usb/r8a66597.h>
+#endif
 #include <asm/machvec.h>
 #include "dp10.h"
 
-#ifdef CONFIG_SH_DP10_SDHI
-#include <linux/mmc/host.h>
-#include <linux/platform_data/tmio.h>
-#include <linux/platform_device.h>
-#include <linux/sh_intc.h>
-
+#ifdef CONFIG_SH_DP10_USB_ETH
 /*
- * Experimental microSD slot on the SDHI block at 0xa4cf0000 (P2),
- * INTEVT 0x4e0/0x500/0x520. This is the SH7724 SDHI1 assignment. That
- * the DP10 uses the same one is an assumption: its interrupt controller
- * has the SH7724 layout, but some sources differ. The wiring, interrupt
- * routing, input clock, card power and pin configuration have not been
- * confirmed on the real device, and the firmware setup is assumed to
- * be usable as-is. The MMCIF block at
- * 0xa4ca0000 is the likely eMMC side and is not described here.
+ * Experimental, opt-in only (CONFIG_SH_DP10_USB_ETH, default off): with
+ * the option off this device is not registered and no USB register is
+ * touched.
  *
- * PIO only: no DMA channel assignment is known, so chan_priv_* stay
- * NULL, which makes renesas_sdhi_sys_dmac_request_dma() return
- * without requesting a channel. CONFIG_MMC_SDHI_SYS_DMAC still has
- * to stay enabled, as that file registers the "sh_mobile_sdhi"
- * platform driver.
- *
- * Card detection is polled. Card presence and write protection are
- * read from the controller's status register, so if those signals are
- * not wired, a card may go undetected or appear read-only. Mount
- * read-only until the real wiring is known. The tmio core always
- * allows a 4-bit bus, so DAT1-3 are used when the card supports it.
- * SD high-speed timing is not advertised and SDIO is disabled. MMC is
- * disabled too, so that an internal eMMC is not attached as a writable
- * disk if the assumed block turns out to be wired to it.
- *
- * This whole block is compiled out unless CONFIG_SH_DP10_SDHI is
- * explicitly enabled; the default kernel never registers the device
- * and never touches these registers.
+ * USB function controller at 0xa4d80000 (P2), INTEVT 0xa20, the SH7724
+ * USB0 assignment that arch/sh/boards/mach-kfr2r09 registers as an
+ * r8a66597_udc gadget. On the XD-JTY6030 (CY762) the micro-USB connector
+ * reaches this channel: CDC ECM ran at high speed with real interrupts
+ * (2026-12-27). Not tried on the XD-Y6500. The firmware leaves the block
+ * stopped, so dp10_usb_init() first repeats its start sequence. The
+ * r8a66597_udc driver needs linux/patches/0003 (big-endian FIFO) and 0004
+ * (the extra +0xc2 write); g_ether (CDC ECM) runs on top. PIO only: no
+ * DMA channel assignment is known, so sudmac stays off.
  */
-static struct tmio_mmc_data dp10_sdhi_data = {
-	.capabilities	= MMC_CAP_NEEDS_POLL,
-	.capabilities2	= MMC_CAP2_NO_SDIO | MMC_CAP2_NO_MMC,
-	.ocr_mask	= MMC_VDD_32_33 | MMC_VDD_33_34,
+static struct r8a66597_platdata dp10_usb_data = {
+	.on_chip	= 1,
+	.endian		= 1,	/* big-endian FIFO ports */
 };
 
-static struct resource dp10_sdhi_resources[] = {
+static struct resource dp10_usb_resources[] = {
 	{
-		.name	= "SDHI",
-		.start	= 0x04cf0000,
-		.end	= 0x04cf00ff,
+		.name	= "USB",
+		.start	= 0x04d80000,
+		.end	= 0x04d800ff,
 		.flags	= IORESOURCE_MEM,
 	}, {
-		.start	= evt2irq(0x4e0),
+		.start	= evt2irq(0xa20),
+		.end	= evt2irq(0xa20),
 		.flags	= IORESOURCE_IRQ,
 	},
 };
 
-static struct platform_device dp10_sdhi_device = {
-	.name		= "sh_mobile_sdhi",
+static struct platform_device dp10_usb_device = {
+	.name		= "r8a66597_udc",
 	.id		= 0,
-	.num_resources	= ARRAY_SIZE(dp10_sdhi_resources),
-	.resource	= dp10_sdhi_resources,
+	.num_resources	= ARRAY_SIZE(dp10_usb_resources),
+	.resource	= dp10_usb_resources,
 	.dev		= {
-		.platform_data = &dp10_sdhi_data,
+		.platform_data = &dp10_usb_data,
 	},
 };
 
-static int __init dp10_sdhi_init(void)
+#define DP10_USBCLKCR	((void __iomem *)0xa4150014UL)
+#define DP10_USBCLKCR_STOP	BIT(8)
+#define DP10_MSTPCR2	((void __iomem *)0xa4150038UL)
+#define DP10_MSTPCR2_USB0	BIT(20)
+#define DP10_UPONCR	((void __iomem *)0xa40501d4UL)
+#define DP10_UPONCR_ON	0x0600	/* the value mach-kfr2r09 writes */
+#define DP10_MSELCRB	((void __iomem *)0xa4050182UL)
+#define DP10_MSELCRB_USB_MASK	0x00c0
+#define DP10_USB_RESET	((void __iomem *)0xa415002cUL)
+
+/*
+ * The firmware stop path sets USBCLKCR bit 8 and MSTPCR2 bit 20, writes
+ * 0 to UPONCR and sets MSELCRB bit 6. Its start path undoes these in the
+ * order below and then pulses 0xa415002c (1, wait, 0). The meaning of
+ * MSELCRB bits 6-7 and of 0xa415002c is not documented; without them the
+ * controller never raised an interrupt.
+ */
+static void __init dp10_usb_power_on(void)
 {
-	pr_warn("DP10 SDHI: experimental, not verified on real hardware\n");
-	return platform_device_register(&dp10_sdhi_device);
+	__raw_writel(__raw_readl(DP10_USBCLKCR) & ~DP10_USBCLKCR_STOP, DP10_USBCLKCR);
+	udelay(100);
+	__raw_writel(__raw_readl(DP10_MSTPCR2) & ~DP10_MSTPCR2_USB0, DP10_MSTPCR2);
+	udelay(100);
+	__raw_writew(DP10_UPONCR_ON, DP10_UPONCR);
+	mdelay(20);
+	__raw_writew(__raw_readw(DP10_MSELCRB) & ~DP10_MSELCRB_USB_MASK, DP10_MSELCRB);
+	__raw_writel(1, DP10_USB_RESET);
+	mdelay(10);
+	__raw_writel(0, DP10_USB_RESET);
 }
-device_initcall(dp10_sdhi_init);
-#endif /* CONFIG_SH_DP10_SDHI */
+
+static int __init dp10_usb_init(void)
+{
+	dp10_usb_power_on();
+	return platform_device_register(&dp10_usb_device);
+}
+device_initcall(dp10_usb_init);
+#endif /* CONFIG_SH_DP10_USB_ETH */
 
 static void __init dp10_setup(char **cmdline_p)
 {
