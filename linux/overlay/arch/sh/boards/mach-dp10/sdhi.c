@@ -13,7 +13,9 @@
  * The interrupt source is unknown, so a virtual interrupt stands in for it:
  * a timer reads the status registers every tick and, while events arrive,
  * keeps polling for up to DP10_SDHI_BUSY_US so that a transfer is not held
- * to one event per tick (HZ=100).
+ * to one event per tick (HZ=100). Only the bits the driver has unmasked
+ * count as events: those are the bits its handler acknowledges, so an
+ * event cannot stay pending after it has been dispatched.
  */
 #include <linux/delay.h>
 #include <linux/init.h>
@@ -29,11 +31,15 @@
 #define DP10_SDHI_SIZE		0x200
 #define DP10_SDHI_INFO1		0x38
 #define DP10_SDHI_INFO2		0x3c
+#define DP10_SDHI_INFO1_MASK	0x40
+#define DP10_SDHI_INFO2_MASK	0x44
 /* RESP_END and DATA_END in INFO1; errors, RXRDY, TXRQ and ILL_ACCESS in INFO2. */
 #define DP10_SDHI_INFO1_EVENTS	0x0005
 #define DP10_SDHI_INFO2_EVENTS	0x837f
 #define DP10_SDHI_BUSY_US	2000
 #define DP10_SDHI_POLL_STEP_US	10
+/* Upper bound on the time spent in one timer callback. */
+#define DP10_SDHI_SLICE_US	8000
 
 #define DP10_MSTPCR2		0xa4150038
 #define DP10_MSTPCR2_SDHI	BIT(16)
@@ -65,29 +71,32 @@ static struct platform_device dp10_sdhi_device = {
 
 static u32 dp10_sdhi_events(void)
 {
-	return (ioread16(dp10_sdhi_regs + DP10_SDHI_INFO1) & DP10_SDHI_INFO1_EVENTS) |
-	       (ioread16(dp10_sdhi_regs + DP10_SDHI_INFO2) & DP10_SDHI_INFO2_EVENTS) << 16;
+	u16 info1 = ioread16(dp10_sdhi_regs + DP10_SDHI_INFO1) &
+		    ~ioread16(dp10_sdhi_regs + DP10_SDHI_INFO1_MASK);
+	u16 info2 = ioread16(dp10_sdhi_regs + DP10_SDHI_INFO2) &
+		    ~ioread16(dp10_sdhi_regs + DP10_SDHI_INFO2_MASK);
+
+	return (info1 & DP10_SDHI_INFO1_EVENTS) | (info2 & DP10_SDHI_INFO2_EVENTS) << 16;
 }
 
 static void dp10_sdhi_poll(struct timer_list *unused)
 {
-	u32 events = dp10_sdhi_events();
-	unsigned int idle_us = 0;
+	unsigned int idle_us = 0, spent_us = 0;
+	bool active = false;
 
-	while (events && idle_us < DP10_SDHI_BUSY_US) {
-		u32 after;
-
-		generic_handle_irq_safe(dp10_sdhi_virq);
-		after = dp10_sdhi_events();
-		/* An event the driver leaves set would otherwise be dispatched forever. */
-		if (after == events)
-			break;
-		events = after;
-		for (idle_us = 0; !events && idle_us < DP10_SDHI_BUSY_US;
-		     idle_us += DP10_SDHI_POLL_STEP_US) {
-			udelay(DP10_SDHI_POLL_STEP_US);
-			events = dp10_sdhi_events();
+	while (spent_us < DP10_SDHI_SLICE_US) {
+		if (dp10_sdhi_events()) {
+			generic_handle_irq_safe(dp10_sdhi_virq);
+			active = true;
+			idle_us = 0;
+			spent_us += DP10_SDHI_POLL_STEP_US;
+			continue;
 		}
+		if (!active || idle_us >= DP10_SDHI_BUSY_US)
+			break;
+		udelay(DP10_SDHI_POLL_STEP_US);
+		idle_us += DP10_SDHI_POLL_STEP_US;
+		spent_us += DP10_SDHI_POLL_STEP_US;
 	}
 	mod_timer(&dp10_sdhi_timer, jiffies + 1);
 }
