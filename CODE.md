@@ -85,12 +85,19 @@ Linux 本体のソースは含めない。
     - 初回は Buildroot の toolchain を作るので 1 時間前後。
     - `linux/configs/dp10.fragment` の各行が最終の `.config` に残らなければ、その行を表示して止まる。
     - 展開済みのカーネルソースに使った版・tarball・`linux/patches/` の SHA-256 を記録し、次のビルドで違えば、違う箇所と `make clean` が要ることを表示して止まる。パッチの適用が途中で失敗したソースなど、記録の無いソースがあるときも止まる。自動では消さない。`linux/overlay/` は毎回同期するので中身の変更と追加では止まらず、overlay から消えたファイルが展開済みソースに残るときだけ、その名前を表示して止まる。
+    - `linux/rootfs-overlay/` と Buildroot の defconfig の SHA-256 を、rootfs を作るときに `$(LX)/out-br/.rootfs-stamp` と `.rootfs-base` へ記録し、違えば止まる。
+      - overlay の追加・変更だけなら、`make rootfs` で既存の `rootfs.cpio` へ適用できる。
+        - 土台にあるシンボリックリンクを置き換える場合は適用できず、`make toolchain` の再実行を案内して止まる。
+      - defconfig の変更と overlay からの削除は、`$(LX)/out-br` を消して toolchain を作り直す。Buildroot の増分の再実行では古いものが残るためである。
+      - overlay に置けるのは通常のファイルとディレクトリだけである。シンボリックリンクがあると止まる。
+      - 記録の無い既存の `out-br` は、`make rootfs` で記録を作れる。
     - `make kimg` は kimg `$(LX)/out/dp10.kimg` を作る。
   - `make all`: `loader` と `kimg`。
   - `make clean`: ローダとカーネルの成果物、展開済みのカーネルソースを消す。
   - `make distclean`: `$(O)` 全体を消す。
   - `make clean` は `O` か `LX`、`make distclean` は `O` が、リポジトリかホームと同じ、またはそれを含む場所なら、消さずに止まる。シンボリックリンクをたどった実際の場所で比べる。`-` か `~` で始まる指定でも止まる。
   - `make check-kimg-header`: kimg のヘッダの検査を、ホストの gcc で試験する。SDK は要らない。
+  - `make check-rootfs`: rootfs の鮮度検査を、偽の Buildroot で試験する。cpio が要る。SDK は要らない。
 - 環境変数:
 
 | 変数 | 既定 | 意味 |

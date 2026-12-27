@@ -21,6 +21,8 @@ jobs:
         run: make check-font
       - name: kimg header check
         run: make check-kimg-header
+      - name: rootfs freshness check
+        run: make check-rootfs
 
   # カーネルがビルドできるかだけを見る。実機で動くことは示さない。
   # バイナリは配らない方針のため、成果物は上げず大きさだけを出す。
@@ -40,7 +42,8 @@ jobs:
             python3 rsync unzip wget xz-utils
       # ツールチェーンと rootfs は deps.lock・defconfig・rootfs-overlay が
       # 変わらない限り同じものになる。out-br 全体 (6 GB 超) ではなく、
-      # カーネルのビルドが使う host/ と images/ だけを残す。
+      # カーネルのビルドが使う host/ と images/ と、rootfs の鮮度記録
+      # (.rootfs-stamp。無いと build.sh kernel が止まる) だけを残す。
       # 取得物 tarball も残すが、使うたびに linux/build.sh が
       # deps.lock の SHA-256 で照合する。
       # キーには、ツールチェーンと rootfs を決める入力（build.sh の手順を含む）と
@@ -53,8 +56,9 @@ jobs:
           path: |
             build/linux/out-br/host
             build/linux/out-br/images
+            build/linux/out-br/.rootfs-stamp
             build/linux/*.tar.xz
-          key: dp10-toolchain-ubuntu-24.04-${{ hashFiles('third_party/deps.lock', 'linux/build.sh', 'linux/configs/buildroot_dp10_defconfig', 'linux/rootfs-overlay/**') }}
+          key: dp10-toolchain-ubuntu-24.04-${{ hashFiles('third_party/deps.lock', 'linux/build.sh', 'linux/apply_rootfs_overlay.py', 'linux/configs/buildroot_dp10_defconfig', 'linux/rootfs-overlay/**') }}
       - name: Build toolchain
         if: steps.toolchain-cache.outputs.cache-hit != 'true'
         run: bash linux/build.sh toolchain
@@ -65,6 +69,7 @@ jobs:
           path: |
             build/linux/out-br/host
             build/linux/out-br/images
+            build/linux/out-br/.rootfs-stamp
             build/linux/*.tar.xz
           key: ${{ steps.toolchain-cache.outputs.cache-primary-key }}
       - name: Kernel (default fragment)
