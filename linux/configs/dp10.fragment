@@ -33,8 +33,8 @@ CONFIG_FB=y
 # with CONFIG_SH_DP10_USB_ETH=y and add "# CONFIG_USB_ETH_RNDIS is not set"
 # (RNDIS defaults to y once USB_ETH is selected; this port is ECM only).
 # CONFIG_SH_DP10_USB_ETH is not set
-# microSD (SDHI) is experimental: reading works on the XD-JTY6030, writing has
-# not been tried, so it is off by default. To try it, replace the line below
+# microSD (SDHI) is experimental: reading and a small write work on the
+# XD-JTY6030, so far only there, so it is off by default. To try it, replace the line below
 # with CONFIG_SH_DP10_SDHI=y and add CONFIG_MSDOS_PARTITION=y, CONFIG_VFAT_FS=y
 # and the NLS options. Mount the card read-only: it holds the loader and kernel.
 # CONFIG_SH_DP10_SDHI is not set
