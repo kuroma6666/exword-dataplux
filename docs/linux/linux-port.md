@@ -54,9 +54,10 @@
   - 別の機種・版では、先へ進まず本体へ戻る。
   - 根拠: [linux-kernel-load.md](linux-kernel-load.md) 9 節
   - 2 機種とも `dp10#` まで起動した。根拠: 2 節
-- ユーザーランドは Buildroot の sh4aeb + musl、静的リンク、`sh4a-nofpu`（ソフト浮動小数点）。
+- ユーザーランドは Buildroot の sh4aeb + musl、静的リンク、`sh4a`（FPU を使う）。
   - カーネルは `CONFIG_SH_FPU=y`。
-  - FPU のコンテキスト保存の経路は、実機で実行したか確かめていない。
+  - XD-JTY6030 で、FPU 版の BusyBox と、浮動小数点を多く使うプログラム（links のグラフィック表示）が動いた（2026-12-27）。links がページを読んでから画像を取りに行くまでが、ソフト浮動小数点の版の 22 秒から 6 秒になった（1 回ずつの計測）。
+  - FPU のコンテキスト保存が正しいかを、直接確かめる試験はしていない。
 - 画面出力は 1 か所（`dp10_lcd_refresh()`）に集約した。
   - 必要な操作の種類は [linux-hw-notes.md](linux-hw-notes.md) 5 節。
 - キーは、割込みで読む構成では実機で停止し、20 ms ごとのポーリングで読む構成では打てた。
@@ -124,6 +125,7 @@
 見解（この表から言えること）:
 
 - ローダの 2 ステージの引き継ぎと、カーネルのボード定義は、約 6 秒の範囲では実機で成立した。
+  - この表の日付の時点の範囲である。その後の結果は 7 節。
   - 引き継ぎは、割込み・DMAC・タイマ・MMU を止める部分。
   - ボード定義は、割込み表、タイマ、画面更新。
   - 止めた各レジスタの意味が正しいかは、「止めた後に Linux が起動した」以上のことは分からない。
@@ -145,7 +147,7 @@
 | gcc / binutils | 15.3.0 / 2.45.1。Buildroot が作る sh4aeb-buildroot-linux-musl |
 | C ライブラリ | musl 1.2.6。静的リンク。uClibc-ng は、Buildroot が sh4a の型を持たず（sh4 / sh4eb のみ）、musl を採った |
 | BusyBox | 1.38.0 |
-| ユーザーランドの浮動小数点 | ソフト。gcc を `--with-cpu=m4a-nofpu` で作る。ELF フラグ `sh4a-nofpu`。カーネル側の FPU の代替実装は使わない |
+| ユーザーランドの浮動小数点 | FPU。gcc を `--with-cpu=m4a` で作る。ELF フラグ `sh4a`。カーネル側の FPU の代替実装は使わない |
 
 - ビルドの生成物の置き場は、リポジトリの外に取る。数 GB。
 - 所要は次のとおり。
@@ -157,7 +159,7 @@
 
 ### 4.1 カーネルのパッチ
 
-既存ファイルの変更は 1 つのパッチに置く。
+既存ファイルの変更は `patches/` に置く。`0001` はボード、`0002`〜`0004` は実験用の USB ネットワーク、`0005` は実験用の microSD、`0006` は実験用の RTC（読むだけ）。
 新規ファイルは `overlay/` に置く。
 全て GPL-2.0-only、先頭に SPDX。
 
@@ -170,10 +172,20 @@
 | `kernel/cpu/sh4a/clock-dp10.c` | 固定の `cpu_clk`。100MHz の仮値。実周波数は未解読で、これより高ければ遅延が短く出る。CPG は書かない |
 | `boards/mach-dp10/setup.c` | マシンベクタ。早期コンソールの登録、VRAM の `memblock_reserve`、タイマの登録 |
 | `boards/mach-dp10/console.c` | 早期（boot）コンソール。8x8 フォントで VRAM の P2 に直接描く。スクロールせず、下端で先頭へ戻り次の行を消す。`CON_BOOT` |
-| `boards/mach-dp10/timer.c` | clockevent（A44D ch0。周期とワンショット）。clocksource・sched_clock（ch5。2 回読んで一致するまで繰り返し、反転）。クロックは 32,768Hz の仮定 |
+| `boards/mach-dp10/timer.c` | clockevent（A44D ch0。周期とワンショット）。clocksource・sched_clock（ch5。2 回読んで一致するまで、最大 100 回繰り返し、反転）。クロックは 32,768Hz の仮定 |
 | `boards/mach-dp10/fb.c` | fbdev。VRAM を P1（キャッシュあり）のシステムメモリとして公開する。`fb_deferred_io` と fbcon の描画の damage フックから、遅延（HZ/25）で更新する。更新はデータキャッシュの書戻し + `dp10_lcd_refresh()` |
 | `boards/mach-dp10/lcd.c` | `dp10_lcd_refresh()`: パネルの窓の指定、LCDC の設定、ワンショット転送の起動、フレーム終了の待ちを行う。画面更新はこの 1 か所に集約。関与するレジスタは [linux-hw-notes.md](linux-hw-notes.md) 5 節 |
 | `boards/mach-dp10/keys.c` | キースキャナのドライバ。20 ms ごとに 6 語を読み、要因フラグへ確認応答を書く。根拠: [dp10-keymap.md](dp10-keymap.md) |
+| `arch/sh/boards/Kconfig`（`0002`） | `SH_DP10_USB_ETH`。実験用で既定は無効。有効のときだけ、`setup.c` が USB のデバイスを、`setup-dp10.c` が割込みを、`clock-dp10.c` が仮の値の `usb0` クロックを登録する |
+| `drivers/usb/gadget/udc/r8a66597-udc.c`、`.h`（`0003`） | ビッグエンディアンの CPU への対応。`SH_DP10_USB_ETH` が無効なら組み込まれない |
+| `drivers/usb/gadget/udc/r8a66597-udc.c`（`0004`） | DP10 のときだけ、SCKE の後にオフセット `0xc2` へ `0x20` を書く。[linux-hw-notes.md](linux-hw-notes.md) の USB の節 |
+| `arch/sh/boards/Kconfig`（`0005`） | `SH_DP10_SDHI`。実験用で既定は無効。有効のときだけ、`sdhi.c` が SD のホストを、`clock-dp10.c` が仮の値の SDHI クロックを登録する |
+| `boards/mach-dp10/sdhi.c` | SD のホスト（物理 `0x04d00000`）を `renesas_sdhi` に渡す。割込みの要因が分からないので、タイマで状態を読み、仮の割込みからドライバの処理を呼ぶ。カードの検出のビットが立たないので、抜けないスロットとして登録する。[linux-hw-notes.md](linux-hw-notes.md) の SD の節 |
+| `arch/sh/boards/Kconfig`（`0006`） | `SH_DP10_RTC`。実験用で既定は無効。XD-JTY6030 で時刻を読めた |
+| `boards/mach-dp10/rtc.c` | RTC（物理 `0x0413fec0`）を読むだけのドライバ。レジスタには書かない。起動時にシステム時刻へ取り込む。[linux-hw-notes.md](linux-hw-notes.md) の RTC の節 |
+| `boards/mach-dp10/touch.c`、`Kconfig` | `SH_DP10_TOUCH`（タッチ）。実験用で既定は無効。有効のときだけ、`touch.c` が I2C とタッチ用の変換器のデバイスを、`setup-dp10.c` が割込みを、`clock-dp10.c` が仮の値のクロックを登録する。読み取りは Linux の `i2c-sh_mobile` と `bu21029_ts` が行う |
+| `drivers/i2c/busses/Kconfig` | `I2C_SH_MOBILE` を `CPU_SUBTYPE_DP10` でも選べるようにする |
+| `drivers/input/touchscreen/bu21029_ts.c`（`0007`） | HW ID `0x0249` を受け付ける。`rohm,keep-firmware-config` があるとき、起動時の CFR0〜3 と LDO の書込みを飛ばす |
 
 ### 4.2 メモリ配置と起動の流れ
 
@@ -202,6 +214,7 @@ Buildroot が作る rootfs をカーネルに内蔵する（`CONFIG_INITRAMFS_SO
 
 - rootfs は BusyBox 静的、約 1 MiB の cpio。
 - `rootfs-overlay/etc/inittab` が `/proc`・`/sys` をマウントし、`tty0` に BusyBox の `sh` を respawn する。
+- `rootfs-overlay/etc/dp10-usb-net.sh` が、USB のデバイス側の機能があるときだけ、`usb0` に `192.168.7.2/24` を付ける。無ければすぐに終わる。
 - `/etc/profile` が、起動時に次を表示する。ログの確認用。
   - `uname -a`
   - `/proc/interrupts`
@@ -247,7 +260,7 @@ dp10# _
 
 | 壁 | 原因 | 対応 |
 |---|---|---|
-| Buildroot の musl で busybox がリンクできない | `BR2_TARGET_OPTIMIZATION` に `-m4a-nofpu` を入れると、gcc が sysroot に接尾辞 `m4a-nofpu` を付ける | gcc の既定 CPU を `--with-cpu=m4a-nofpu` にし、CFLAGS には入れない |
+| Buildroot の musl で busybox がリンクできない | `BR2_TARGET_OPTIMIZATION` に `-m4a-nofpu` を入れると、gcc が sysroot に接尾辞 `m4a-nofpu` を付ける | gcc の既定 CPU を `--with-cpu` で決め、CFLAGS には入れない |
 | カーネルのビルドが `-m4-nofpu` で止まる | arch/sh/Makefile の代替が無条件 | パッチ。cc-option で確認 |
 | カーネルが 0x0C000000 に置かれない | tinyconfig の `PHYSICAL_START` が 0x08000000 | 設定の断片で 0x0C000000 に |
 | vmlinux.bin が `_text` から始まる | `objcopy -O binary` は最初の節から出力 | kimg の宛先を `_text` の物理（0x0C001000）にする |
@@ -258,20 +271,43 @@ dp10# _
 
 | 項目 | 問い |
 |---|---|
-| 長時間の安定 | 約 6 秒より長く動かしたとき、止まらないか |
+| 長時間の安定 | 2 時間 51 分より長く動かしたとき、止まらないか。負荷をかけ続けたとき、止まらないか。XD-Y6500 で長く動かしたとき、止まらないか |
 | タイマのクロック | A44D のクロックは実際に 32,768Hz か。RTC の秒との比較で実測できるか |
 | キー割込みと省いた書込み | キー初期化から省いた 3 本（A44B000E・A44B0016・A44B0018）が、割込みで読む経路に効くか |
 | キー入力の全体 | ポーリング構成で、`ls` と `uname -a` に使った小文字（l s u n a m e）と決定のほかのキーが、期待どおりに出るか。空白と `-` を打ったキーはどれか。1 回の押下で複数の文字が出ないか。デバウンスの要否。押し続けのリピート。刻印との対応。根拠: [dp10-keymap.md](dp10-keymap.md) |
-| キー割込みの停止 | 割込みで読む構成が停止した原因は何か |
+| キー割込みの停止 | 割込みで読む構成が停止した原因は何か。試験版の長押しで、割込みが続くのはなぜか。XD-Y6500 で試験版が止まらないか |
 | 電源キー | 押したときの動作。長押しで電源が切れるか |
-| タッチ | 未作成。IRQ0 と I2C の座標読みが要ると見ているが、実機では何も試していない。根拠: [linux-hw-notes.md](linux-hw-notes.md) 7 節 |
-| ストレージ（SD） | ローダは SD のルートからカーネルを読めたが、Linux からの SD の読み書きは未実装。rootfs は initramfs のみ |
+| タッチ | 実験用の `CONFIG_SH_DP10_TOUCH` のドライバが実機で動くか。IRQ0 の割込みが CPU に届くか。XD-Y6500 で同じ部品と換算が通るか。根拠: [linux-hw-notes.md](linux-hw-notes.md) 7 節 |
+| ストレージ（SD） | 大きなファイルの書込みと、起動用のカーネルのファイルの置き換えができるか。XD-Y6500 で読み書きできるか。rootfs は initramfs のみ |
 | 内蔵の追加コンテンツのパス | 開けるパスの形は未解明。内蔵からの読み込みは使っていない |
-| FPU | カーネルのコンテキスト保存と、FPU 命令を使うユーザーランドを、実機で動かしたか |
+| FPU | カーネルのコンテキスト保存は正しいか。直接確かめる試験はしていない。XD-Y6500 で FPU 命令を使うユーザーランドが動くか |
 | ワンショット（NO_HZ）、高精度タイマ | 周期モードで動いた。ワンショットの経路は実機で試していない |
-| 電源・バックライト・RTC | 触っていない。カーネルは CPG・RTC・電源に書かない |
+| 電源・バックライト | 触っていない。カーネルは CPG・RTC・電源に書かない |
+| RTC | 読むだけのドライバで、XD-JTY6030 で時刻を読めた。RTC が地方時か UTC か。XD-Y6500 で読めるか |
 | 止まった後 | `RESET REQUIRED` で止まったあとの NMI とウォッチドッグの扱い。止まった時間の長さ |
 | 画面更新の所要時間 | 実機での 1 回あたりの時間。割込みを禁止する間に、短いキー押下を取りこぼさないか |
+
+上の表のうち、一部を確かめた項目は次のとおり。
+どれも 2026-12-27 の XD-JTY6030 の結果である。
+XD-Y6500 では試していない。
+
+- 長時間の安定:
+  - 試験用のカーネルが、起動から 2 時間 51 分まで動き続けた。
+  - その後も、telnet と SD の読み書きができた。
+  - 試験用のカーネルは、動いているカーネルを遠隔で入れ替えて起動した。
+- FPU:
+  - FPU 版のユーザーランドで、links のグラフィック表示が動いた。
+- キー割込み:
+  - 本リポジトリの `main` に入れていない試験版で、割込みで読んでもカーネルは停止せず、キーが入った。
+  - 長押しの最中に、割込みの嵐の判定に当たり、20 ms のポーリングに切り替わった。
+- タッチ:
+  - I2C バス 0 の走査で、応答した番地は 0x40 だけだった。
+  - TSC2007 を 0x48 とした試験版のドライバは、応答が無かった。
+  - ユーザー空間の `/dev/mem` から 0x40 の部品を読み、ペンの有無（IRQ0）と座標を確かめた。Linux のドライバでは試していない。
+- ストレージ（SD）:
+  - 実験用の `CONFIG_SH_DP10_SDHI` で、読み書きできた。
+  - 書込みは 4 KiB のファイル 1 つである。
+  - 既定のカーネルは SD を使わない。
 
 ビルドは、出力先を分けられる。
 

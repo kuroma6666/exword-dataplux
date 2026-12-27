@@ -1,0 +1,18 @@
+--- a/drivers/usb/gadget/udc/r8a66597-udc.c
++++ b/drivers/usb/gadget/udc/r8a66597-udc.c
+@@ -817,6 +817,15 @@
+ 
+ 		r8a66597_bset(r8a66597, SCKE, SYSCFG0);
+ 
++#ifdef CONFIG_CPU_SUBTYPE_DP10
++		/*
++		 * The DP10 firmware writes 0x20 to offset 0xc2 right after
++		 * SCKE. Without it INTENB0 does not keep what is written and
++		 * no interrupt is raised. The register is not documented.
++		 */
++		r8a66597_write(r8a66597, 0x20, 0xc2);
++#endif
++
+ 		r8a66597_bset(r8a66597, irq_sense, INTENB1);
+ 		r8a66597_write(r8a66597, BURST | CPU_ADR_RD_WR,
+ 				DMA0CFG);

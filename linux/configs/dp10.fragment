@@ -6,6 +6,12 @@ CONFIG_MEMORY_START=0x0c000000
 CONFIG_MEMORY_SIZE=0x04000000
 CONFIG_PHYSICAL_START=0x0c000000
 CONFIG_HZ_100=y
+# For timeouts that fit in 32 bits, musl calls only the 32-bit-time nanosleep and
+# rt_sigtimedwait. Without them they return ENOSYS and BusyBox init busy-loops.
+CONFIG_COMPAT_32BIT_TIME=y
+# setitimer and alarm need this. Without it they return ENOSYS, SIGALRM never
+# arrives, and BusyBox ping stops after the first reply.
+CONFIG_POSIX_TIMERS=y
 CONFIG_BLK_DEV_INITRD=y
 CONFIG_RD_GZIP=y
 CONFIG_PRINTK=y
@@ -25,4 +31,25 @@ CONFIG_FB_DEVICE=y
 CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_INPUT=y
 CONFIG_FB=y
+# USB gadget Ethernet (CDC ECM) is experimental: it works on the XD-JTY6030
+# and has not been tried on the XD-Y6500, so it is off by default. To try it, replace the line below
+# with CONFIG_SH_DP10_USB_ETH=y and add "# CONFIG_USB_ETH_RNDIS is not set"
+# (RNDIS defaults to y once USB_ETH is selected; this port is ECM only).
+# CONFIG_SH_DP10_USB_ETH is not set
+# microSD (SDHI) is experimental: reading and a small write work on the
+# XD-JTY6030, so far only there, so it is off by default. To try it, replace the line below
+# with CONFIG_SH_DP10_SDHI=y and add CONFIG_MSDOS_PARTITION=y, CONFIG_VFAT_FS=y
+# and the NLS options. Mount the card read-only: it holds the loader and kernel.
+# CONFIG_SH_DP10_SDHI is not set
+# The read-only RTC is experimental: it reads the time on the XD-JTY6030 and has
+# not been tried on the XD-Y6500, so it is off by default. To try it, replace the line below with CONFIG_SH_DP10_RTC=y.
+# The system time is then set from the RTC at boot; no RTC register is written.
+# CONFIG_SH_DP10_RTC is not set
+# Touch panel support is experimental: the parts were identified on the
+# XD-JTY6030 from user space, but this kernel driver has not been run on a
+# device, so it is off by default. To try it, replace the line below with
+# CONFIG_SH_DP10_TOUCH=y.
+# CONFIG_SH_DP10_TOUCH is not set
+# Taking key changes from the scanner interrupt is experimental and not confirmed on a
+# device, so it is off by default. To try it, replace the line below with CONFIG_DP10_KEY_IRQ=y.
 # CONFIG_DP10_KEY_IRQ is not set

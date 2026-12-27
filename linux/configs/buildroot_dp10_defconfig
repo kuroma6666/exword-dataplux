@@ -5,8 +5,8 @@ BR2_sh4aeb=y
 BR2_STATIC_LIBS=y
 BR2_TOOLCHAIN_BUILDROOT_MUSL=y
 BR2_KERNEL_HEADERS_6_18=y
-# 既定の CPU を nofpu にする(ユーザーランドはソフト浮動小数点)。-m4a-nofpu を CFLAGS に足すと、gcc が sysroot に接尾辞 m4a-nofpu を付けて musl が見つからない
-BR2_EXTRA_GCC_CONFIG_OPTIONS="--with-cpu=m4a-nofpu"
+# 既定の CPU を m4a にする(ユーザーランドは FPU を使う)。CPU は CFLAGS で指定しない。-m4a-nofpu などを CFLAGS に足すと、gcc が sysroot に接尾辞を付けて musl が見つからない
+BR2_EXTRA_GCC_CONFIG_OPTIONS="--with-cpu=m4a"
 BR2_TARGET_OPTIMIZATION="-Os"
 BR2_TARGET_GENERIC_HOSTNAME="dp10"
 BR2_TARGET_GENERIC_ISSUE="DP10 Linux"

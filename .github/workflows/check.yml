@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
 
+# ツールチェーンとカーネルは、ここではビルドしない。手元で make kernel を実行して確かめる
 jobs:
   check:
     runs-on: ubuntu-latest

@@ -1,0 +1,54 @@
+Input: bu21029_ts - support the converter of the CASIO EX-word DP10
+
+The touch converter of the DP10 behaves like a BU21029 but reports HW ID
+0x0249; accept it. Its firmware leaves CFR0-3 and LDO set up with values
+that differ from this driver's defaults, so add the boolean property
+"rohm,keep-firmware-config" to skip writing them.
+
+diff --git a/drivers/input/touchscreen/bu21029_ts.c b/drivers/input/touchscreen/bu21029_ts.c
+--- a/drivers/input/touchscreen/bu21029_ts.c
++++ b/drivers/input/touchscreen/bu21029_ts.c
+@@ -38,6 +38,8 @@
+  */
+ #define BU21029_HWID_REG	(0x0E << 3)
+ #define SUPPORTED_HWID		0x0229
++/* Read on the CASIO EX-word DP10 touch panel; the part name is unknown. */
++#define SUPPORTED_HWID_DP10	0x0249
+ 
+ /*
+  * CFR0 Register (PAGE=0, ADDR=0x00, Reset value=0x20)
+@@ -264,7 +266,7 @@ static int bu21029_start_chip(struct inp
+ 		{BU21029_CFR3_REG, CFR3_VALUE},
+ 		{BU21029_LDO_REG,  LDO_VALUE}
+ 	};
+-	int error, i;
++	int error, i, num_init;
+ 	__be16 hwid;
+ 
+ 	error = regulator_enable(bu21029->vdd);
+@@ -286,14 +288,23 @@ static int bu21029_start_chip(struct inp
+ 		goto err_out;
+ 	}
+ 
+-	if (be16_to_cpu(hwid) != SUPPORTED_HWID) {
++	if (be16_to_cpu(hwid) != SUPPORTED_HWID &&
++	    be16_to_cpu(hwid) != SUPPORTED_HWID_DP10) {
+ 		dev_err(&i2c->dev,
+ 			"unsupported HW ID 0x%x\n", be16_to_cpu(hwid));
+ 		error = -ENODEV;
+ 		goto err_out;
+ 	}
+ 
+-	for (i = 0; i < ARRAY_SIZE(init_table); ++i) {
++	/*
++	 * On some boards the firmware has already set up CFR0-3 and LDO for
++	 * the panel. Keep those values there.
++	 */
++	num_init = ARRAY_SIZE(init_table);
++	if (device_property_read_bool(&i2c->dev, "rohm,keep-firmware-config"))
++		num_init = 0;
++
++	for (i = 0; i < num_init; ++i) {
+ 		error = i2c_smbus_write_byte_data(i2c,
+ 						  init_table[i].reg,
+ 						  init_table[i].value);
