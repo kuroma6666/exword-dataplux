@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # DP10 用 Linux のビルド(WSL)。取得物・ソース・生成物は $LX に置き、リポジトリには入れない。
 # 最上位の `make kernel`、`make kimg` から呼ぶ(make と同じ変数 O、LX を使う)。
-# usage: bash linux/build.sh [toolchain|kernel|kimg|all]   (既定 all)
+# usage: bash linux/build.sh [toolchain|rootfs|kernel|kimg|all]   (既定 all)
 #   toolchain: Buildroot で sh4aeb + musl のツールチェーンと BusyBox の rootfs(cpio)を作る(初回は 1 時間前後)
+#   rootfs   : rootfs-overlay の追加・変更を既存の rootfs.cpio へ適用して鮮度記録を更新する
 #   kernel   : Linux を展開し、overlay と patches を当て、tinyconfig + configs/dp10.fragment でビルドして vmlinux.bin を作る
 #   kimg     : vmlinux.bin にローダ用ヘッダを付けて $OUT/dp10.kimg を作る
 # 版・取得元・チェックサムは third_party/deps.lock(一覧は third_party/DEPENDENCIES.md)から読む。
@@ -19,6 +20,7 @@ BRVER=$BUILDROOT_VERSION
 SHA256_KERNEL=$LINUX_SHA256
 SHA256_BUILDROOT=$BUILDROOT_SHA256
 BR_OUT=$LX/out-br
+ROOTFS_STAMP=$BR_OUT/.rootfs-stamp
 KSRC=$LX/dp10/linux
 OUT=${OUT:-$LX/out}
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin   # Windows 側の PATH(空白入り)を持ち込まない
@@ -30,7 +32,52 @@ fetch() {
     echo "$sha256  $LX/$file" | sha256sum -c - || { echo "sha256 mismatch: $LX/$file (delete it and retry)" >&2; exit 1; }
 }
 
+# rootfs.cpio の鮮度記録。toolchain 作成時に buildroot defconfig と
+# rootfs-overlay の SHA-256 を $ROOTFS_STAMP へ残し、kernel で照合する。
+# overlay が rootfs に入るのは toolchain 実行時だけなので、記録が無い・
+# 違う rootfs をそのまま内蔵すると、古い inittab のまま気付かずビルドが
+# 進む(カーネル側の prep-stamp と同型の検査)。記録は cpio と同じ
+# $BR_OUT に置くので、LX を共用しても一緒に移動する。
+write_rootfs_stamp() {
+    # 書けなかったときに空の記録を残さないよう、別名で書いてから置き換える
+    python3 "$HERE/apply_rootfs_overlay.py" manifest "$HERE/rootfs-overlay" "$HERE/configs/buildroot_dp10_defconfig" > "$ROOTFS_STAMP.tmp"
+    mv "$ROOTFS_STAMP.tmp" "$ROOTFS_STAMP"
+}
+
+check_rootfs_stamp() {
+    if ! python3 "$HERE/apply_rootfs_overlay.py" check "$ROOTFS_STAMP" "$HERE/rootfs-overlay" "$HERE/configs/buildroot_dp10_defconfig"; then
+        echo "rootfs.cpio($BR_OUT/images/rootfs.cpio)が今の rootfs-overlay・defconfig と合いません" >&2
+        echo "overlay の追加・変更だけなら bash linux/build.sh rootfs で反映できます。記録が無いときも同じですが、以前に overlay から消したファイルは残ることがあります。defconfig の変更と overlay からの削除は、$BR_OUT を消してから bash linux/build.sh toolchain で作り直してください(自動では消しません)" >&2
+        exit 1
+    fi
+}
+
+# overlay の追加・変更を既存の rootfs.cpio へ直接適用して記録を更新する。
+# defconfig の変更と overlay からの削除は適用できず止まる(helper が判定)。
+do_rootfs() {
+    [ -f "$BR_OUT/images/rootfs.cpio" ] || { echo "rootfs.cpio が無い: $BR_OUT/images/rootfs.cpio(先に bash linux/build.sh toolchain)" >&2; exit 1; }
+    if [ ! -f "$ROOTFS_STAMP" ]; then
+        # 記録が無い既存 rootfs(この検査より前に作られたもの)の復旧。
+        # overlay 全件を適用して記録を作る。overlay から消えたファイルは
+        # 土台側と判別できないため残ることがある。その場合は $BR_OUT を消して作り直す。
+        echo "rootfs の記録が無いため、overlay 全件を適用して記録を作ります。overlay から消えたファイルは残ることがあります" >&2
+        python3 "$HERE/apply_rootfs_overlay.py" apply-all "$HERE/rootfs-overlay" "$BR_OUT/images/rootfs.cpio" "$BR_OUT/images/rootfs.cpio.tmp"
+    else
+        python3 "$HERE/apply_rootfs_overlay.py" apply "$ROOTFS_STAMP" "$HERE/rootfs-overlay" "$HERE/configs/buildroot_dp10_defconfig" "$BR_OUT/images/rootfs.cpio" "$BR_OUT/images/rootfs.cpio.tmp"
+    fi
+    mv "$BR_OUT/images/rootfs.cpio.tmp" "$BR_OUT/images/rootfs.cpio"
+    write_rootfs_stamp
+}
+
 do_toolchain() {
+    # 増分の再実行では、外したパッケージと overlay から消したファイルが $BR_OUT に残る。
+    # 残ったまま新しい記録を書くと鮮度検査を通ってしまうので、先に止める
+    if [ -f "$ROOTFS_STAMP" ] && ! python3 "$HERE/apply_rootfs_overlay.py" check-base "$ROOTFS_STAMP" "$HERE/rootfs-overlay" "$HERE/configs/buildroot_dp10_defconfig"; then
+        echo "$BR_OUT を消してから、もう一度実行してください(自動では消しません。再作成に 1 時間前後かかります)" >&2
+        exit 1
+    fi
+    # 途中で失敗したら記録の無いままにする
+    rm -f "$ROOTFS_STAMP"
     fetch "$BUILDROOT_URL" "buildroot-$BRVER.tar.xz" "$SHA256_BUILDROOT"
     [ -d "$LX/buildroot-$BRVER" ] || tar -C "$LX" -xf "$LX/buildroot-$BRVER.tar.xz"
     cp "$HERE/configs/buildroot_dp10_defconfig" "$LX/buildroot-$BRVER/configs/"
@@ -40,6 +87,10 @@ do_toolchain() {
     echo "BR2_ROOTFS_OVERLAY=\"$HERE/rootfs-overlay\"" >> "$BR_OUT/.config"
     make -C "$BR_OUT" olddefconfig
     make -C "$BR_OUT" -j"$(nproc)"
+    # overlay の全件が正規化したモードで入っていることを確かにしてから記録を書く
+    python3 "$HERE/apply_rootfs_overlay.py" apply-all "$HERE/rootfs-overlay" "$BR_OUT/images/rootfs.cpio" "$BR_OUT/images/rootfs.cpio.tmp"
+    mv "$BR_OUT/images/rootfs.cpio.tmp" "$BR_OUT/images/rootfs.cpio"
+    write_rootfs_stamp
 }
 
 # 展開済みソースに使った版・tarball・パッチの SHA-256 と、overlay のファイル名の一覧。
@@ -114,6 +165,8 @@ prep_kernel() {
 
 do_kernel() {
     [ -x "$BR_OUT/host/bin/sh4aeb-buildroot-linux-musl-gcc" ] || { echo "toolchain が無い: $BR_OUT(先に bash linux/build.sh toolchain。または LX に作成済みの場所を指定)" >&2; exit 1; }
+    # 古い rootfs を内蔵しないよう、カーネル側の照合より先に止める
+    check_rootfs_stamp
     # 途中で失敗した展開も含め、ソースがあれば必ず照合する(記録が無ければ止まる)
     if [ -e "$KSRC" ]; then
         check_prep_stamp
@@ -150,8 +203,9 @@ do_kimg() {
 
 case $what in
     toolchain) do_toolchain ;;
+    rootfs) do_rootfs ;;
     kernel) do_kernel ;;
     kimg) do_kimg ;;
     all) do_toolchain; do_kernel; do_kimg ;;
-    *) echo "usage: $0 [toolchain|kernel|kimg|all]"; exit 2 ;;
+    *) echo "usage: $0 [toolchain|rootfs|kernel|kimg|all]"; exit 2 ;;
 esac

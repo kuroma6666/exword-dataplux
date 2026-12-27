@@ -7,6 +7,7 @@
 #   make all      loader と kimg
 #   make check-font  画面のフォントの表とフォントマップの SVG が、字形の絵と一致することを確かめる(make loader も確かめる)
 #   make check-kimg-header  ローダの kimg のヘッダの検査を、ホストの gcc(HOSTCC)で試験する(SDK は要らない)
+#   make check-rootfs  rootfs の鮮度検査を、偽の Buildroot で試験する(cpio が要る。SDK は要らない)
 #   make clean    $(O)/loader と、カーネルの成果物($(LX)/out)と、展開済みのカーネルソース($(LX)/dp10)を消す(取得物と toolchain は残す)
 #   make distclean  $(O) 全体を消す(toolchain の再作成に 1 時間前後かかる)
 # 変数:
@@ -33,6 +34,9 @@ check-kimg-header:
 	$(HOSTCC) -std=gnu17 -Wall -Wextra -Werror -I$(TOP)/include $(TOP)/loader/stage1/kimg_header_test.c -o $(O)/host/kimg_header_test
 	$(O)/host/kimg_header_test
 
+check-rootfs:
+	bash $(TOP)/linux/rootfs_overlay_test.sh
+
 loader:
 	$(MAKE) -f $(TOP)/loader/Makefile TOP=$(TOP) EXWORD=$(EXWORD) O=$(O)/loader
 
@@ -54,4 +58,4 @@ clean:
 distclean:
 	sh $(TOP)/tools/guarded_rm.sh "$(TOP)" 1 "$(O)" "$(O)"
 
-.PHONY: all check-font check-kimg-header loader loader-dev toolchain kernel kimg clean distclean
+.PHONY: all check-font check-kimg-header check-rootfs loader loader-dev toolchain kernel kimg clean distclean
