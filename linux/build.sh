@@ -58,6 +58,13 @@ check_rootfs_stamp() {
     fi
 }
 
+# 引数は apply_rootfs_overlay.py の終了コード。3 は $BR_OUT を消せば直る違い。それ以外は、
+# 消しても直らないので(overlay のシンボリックリンクなど)、表示済みの理由だけで止まる
+stop_rootfs() {
+    [ "$1" -ne 3 ] || stop_rebuild
+    exit 1
+}
+
 stop_rebuild() {
     echo "$BR_OUT を消してから make toolchain で作り直してください(自動では消しません。1 時間前後かかります)" >&2
     exit 1
@@ -68,14 +75,14 @@ do_rootfs() {
     local cpio=$BR_OUT/images/rootfs.cpio used=$LX/buildroot-$BRVER/configs/buildroot_dp10_defconfig
     [ -f "$cpio" ] || { echo "rootfs.cpio が無い: $cpio(先に make toolchain)" >&2; exit 1; }
     if [ -f "$ROOTFS_BASE" ]; then
-        rootfs_records check-base "$ROOTFS_BASE" || stop_rebuild
+        rootfs_records check-base "$ROOTFS_BASE" || stop_rootfs $?
     else
         # 記録を付ける前の版で作った rootfs。defconfig は、そのとき Buildroot へ写したものと比べる
         cmp -s "$used" "$HERE/configs/buildroot_dp10_defconfig" || { echo "rootfs の記録が無く、作ったときの defconfig($used)も今のものと一致しません" >&2; stop_rebuild; }
         echo "rootfs の記録がありません。overlay の全件を適用して記録を作ります。以前に overlay から消したファイルは残ることがあります" >&2
     fi
     if [ -f "$ROOTFS_STAMP" ]; then
-        rootfs_records apply "$ROOTFS_STAMP" "$cpio" "$cpio.tmp" || stop_rebuild
+        rootfs_records apply "$ROOTFS_STAMP" "$cpio" "$cpio.tmp" || stop_rootfs $?
     else
         python3 "$HERE/apply_rootfs_overlay.py" apply-all "$HERE/rootfs-overlay" "$cpio" "$cpio.tmp"
     fi
@@ -86,7 +93,7 @@ do_rootfs() {
 
 do_toolchain() {
     if [ -f "$ROOTFS_BASE" ]; then
-        rootfs_records check-base "$ROOTFS_BASE" || stop_rebuild
+        rootfs_records check-base "$ROOTFS_BASE" || stop_rootfs $?
     elif [ -f "$BR_OUT/images/rootfs.cpio" ]; then
         echo "$BR_OUT に rootfs の記録がありません。この検査より前に作ったものなら、make rootfs で記録を作れます" >&2
         exit 1

@@ -13,9 +13,9 @@ rootfs-overlay の一覧(種類・モード・SHA-256)を残す。
       表示して 1。記録が無いときも 1(kernel はこれで止まる)。
   check-base STAMP OVERLAY DEFCONFIG
       Buildroot の出力先を消さずに作り直せるなら 0。defconfig が違うか、
-      overlay から消えたファイルがあれば 1。Buildroot を増分で再実行しても、
-      外したパッケージと消したファイルは出力先に残るため。記録が読めない
-      ときも 1。
+      overlay から消えたファイルがあれば 3。Buildroot を増分で再実行しても、
+      外したパッケージと消したファイルは出力先に残るため。記録か
+      overlay を読めないときは 1。
   apply-all OVERLAY CPIO_IN CPIO_OUT
       overlay の全件を適用する(toolchain 直後と、記録が無いとき用)。
   apply STAMP OVERLAY DEFCONFIG CPIO_IN CPIO_OUT
@@ -23,7 +23,7 @@ rootfs-overlay の一覧(種類・モード・SHA-256)を残す。
       defconfig が記録と違うときと、overlay から消えたファイルが
       あるときは適用しない(消えたファイルが cpio に残るか、土台側の
       ファイルまで消すか判別できないため)。その場合は Buildroot の
-      出力先を消して作り直す。overlay 内のシンボリックリンクと特殊ファイルも
+      出力先を消して作り直す(終了コード 3)。overlay 内のシンボリックリンクと特殊ファイルも
       扱わず、止める。
 
 モードはディレクトリ 0755、ファイルは実行ビットがあれば 0755、
@@ -41,9 +41,12 @@ import stat
 import sys
 
 
-def fail(msg):
+REBUILD = 3     # Buildroot の出力先を消して作り直せば直る違い
+
+
+def fail(msg, status=1):
     print(msg, file=sys.stderr)
-    return 1
+    return status
 
 
 def sha256(data):
@@ -56,6 +59,10 @@ def overlay_entries(overlay):
     for root, dirs, files in os.walk(overlay):
         dirs.sort()
         for name in dirs + sorted(files):
+            if name.endswith("~") or name == ".empty":
+                continue    # Buildroot も overlay の複写から除く
+            if "\n" in name:
+                raise ValueError("rootfs-overlay に改行を含む名前があります")
             full = os.path.join(root, name)
             rel = os.path.relpath(full, overlay).replace(os.sep, "/")
             st = os.lstat(full)
@@ -90,7 +97,8 @@ def parse_stamp(text):
         raise ValueError("記録の形式が分かりません")
     recorded = {}
     for line in lines[2:]:
-        parts = line.split(" ", 3)
+        # 名前は最後の欄で、空白を含むことがある
+        parts = line.split(" ", 2 if line.startswith("d ") else 3)
         if parts[0] == "d" and len(parts) == 3:
             recorded[parts[2]] = ("d", int(parts[1], 8), None)
         elif parts[0] == "f" and len(parts) == 4:
@@ -153,7 +161,7 @@ def do_check_base(stamp, overlay, defconfig):
               file=sys.stderr)
     for rel in removed:
         print("rootfs-overlay から消えたファイル: %s" % rel, file=sys.stderr)
-    return 1 if defconfig_differs or removed else 0
+    return REBUILD if defconfig_differs or removed else 0
 
 
 def parse_cpio(path):
@@ -211,13 +219,13 @@ def do_apply(stamp, overlay, defconfig, cpio_in, cpio_out):
             stamp, overlay, defconfig)
         if defconfig_differs:
             return fail("buildroot defconfig が rootfs を作ったときと"
-                        "違います。直接適用では反映できません")
+                        "違います。直接適用では反映できません", REBUILD)
         if removed:
             for rel in removed:
                 print("rootfs-overlay から消えたファイル: %s" % rel,
                       file=sys.stderr)
             return fail("消えたファイルは cpio への直接適用では"
-                        "取り除けません")
+                        "取り除けません", REBUILD)
     except (OSError, ValueError) as e:
         return fail(str(e))
     return apply_changed(changed, cpio_in, cpio_out)

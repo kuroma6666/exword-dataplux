@@ -32,6 +32,7 @@ mkdir -p target/etc/init.d target/bin images host/bin
 [ -e target/etc/inittab ] || echo base > target/etc/inittab
 overlay=$(sed -n 's/^BR2_ROOTFS_OVERLAY="\(.*\)"$/\1/p' .config)
 cp -r "$overlay/." target/
+find target -name "*~" -delete
 (cd target && find . | LC_ALL=C sort | cpio --quiet -o -H newc) > images/rootfs.cpio
 printf '#!/bin/sh\n' > host/bin/sh4aeb-buildroot-linux-musl-gcc
 chmod +x host/bin/sh4aeb-buildroot-linux-musl-gcc
@@ -80,12 +81,25 @@ echo '# changed' >> "$OV/etc/inittab"
 mkdir "$OV/etc/new.d"
 echo new > "$OV/etc/new.d/run.sh"
 chmod +x "$OV/etc/new.d/run.sh"
+mkdir "$OV/etc/a b"
+echo space > "$OV/etc/a b/c d"
+echo backup > "$OV/etc/inittab~"
 stops kernel "$stale" "overlay を変えると kernel は止まる"
 pass rootfs "rootfs で変更と追加を適用できる"
 same etc/inittab "$OV/etc/inittab" "変更が入る"
 same etc/new.d/run.sh "$OV/etc/new.d/run.sh" "追加が入る"
 if cpio --quiet -itv < "$CPIO" 2> /dev/null | grep -q '^-rwxr-xr-x .*etc/new.d/run.sh$'; then ok "実行ビットが入る"; else ng "実行ビット"; fi
 stops kernel "$fresh" "適用した後は kernel の照合を通る"
+
+same "etc/a b/c d" "$OV/etc/a b/c d" "空白を含む名前が入り、記録を読み戻せる"
+if cpio --quiet -it < "$CPIO" 2> /dev/null | grep -q '~$'; then ng "エディタの控え"; else ok "エディタの控えは入らない"; fi
+
+ln -s inittab "$OV/etc/link"
+for s in kernel rootfs toolchain; do
+    stops "$s" "etc/link は通常ファイルでもディレクトリでも" "overlay にシンボリックリンクがあると $s は止まる"
+    if grep -qF "$BR を消してから" "$W/log"; then ng "$s が、直らない削除を案内した"; fi
+done
+rm "$OV/etc/link"
 
 chmod -x "$OV/etc/new.d/run.sh"
 stops kernel "$stale" "実行ビットの変更でも kernel は止まる"

@@ -88,6 +88,7 @@ Linux 本体のソースは含めない。
     - `linux/rootfs-overlay/` と Buildroot の defconfig の SHA-256 を、rootfs を作るときに `$(LX)/out-br/.rootfs-stamp` と `.rootfs-base` へ記録し、違えば止まる。
       - overlay の追加・変更だけなら、`make rootfs` で既存の `rootfs.cpio` へ適用できる。
       - defconfig の変更と overlay からの削除は、`$(LX)/out-br` を消して toolchain を作り直す。Buildroot の増分の再実行では古いものが残るためである。
+      - overlay に置けるのは通常のファイルとディレクトリだけである。シンボリックリンクがあると止まる。
       - 記録の無い既存の `out-br` は、`make rootfs` で記録を作れる。
     - `make kimg` は kimg `$(LX)/out/dp10.kimg` を作る。
   - `make all`: `loader` と `kimg`。
