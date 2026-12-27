@@ -2,5 +2,6 @@
 obj-y	:= setup.o lcd.o console.o timer.o
 obj-$(CONFIG_FB)	+= fb.o
 obj-$(CONFIG_INPUT)	+= keys.o
+obj-$(CONFIG_SH_DP10_TOUCH)	+= touch.o
 obj-$(CONFIG_SH_DP10_SDHI)	+= sdhi.o
 obj-$(CONFIG_SH_DP10_RTC)	+= rtc.o

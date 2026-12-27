@@ -147,10 +147,10 @@
   - 根拠: [linux-kernel-load.md](linux/linux-kernel-load.md) 9.4 節。
 - キーの同定: 空白と `-` を打ったキー、b・symbol・S5.8・S6.8 の役割は未確認である。
   - 根拠: [dp10-keymap.md](linux/dp10-keymap.md) 3・5 節。
-- タッチ: ドライバは未作成である。
-  - XD-JTY6030 の I2C の走査では、0x40 が応答した。
-  - 座標は読んでいない。
-  - 根拠: [linux-port.md](linux/linux-port.md) 7 節、[linux-hw-notes.md](linux/linux-hw-notes.md) 7 節。
+- タッチ: 既定のカーネルは使わない。
+  - XD-JTY6030 で、ユーザー空間から部品（0x40）、ペンの検出（IRQ0）、座標を確かめた。
+  - 実験用の設定 `CONFIG_SH_DP10_TOUCH` のドライバは、実機で確かめていない。
+  - 根拠: [linux-hw-notes.md](linux/linux-hw-notes.md) 7 節。
 - 電源キー、電源・バックライト・RTC、ワンショットタイマ: 触っていない、または実機で動かしていない。
   - 根拠: [linux-port.md](linux/linux-port.md) 7 節。
 - FPU のコンテキスト保存: 直接確かめる試験はしていない。

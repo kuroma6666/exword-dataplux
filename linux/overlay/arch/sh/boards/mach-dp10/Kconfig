@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config SH_DP10_TOUCH
+	bool "Experimental touch panel support"
+	depends on SH_DP10
+	default n
+	select INPUT
+	select INPUT_EVDEV
+	select INPUT_TOUCHSCREEN
+	select I2C
+	select I2C_SH_MOBILE
+	select TOUCHSCREEN_BU21029
+	help
+	  Experimental support for the DP10 touch panel through the
+	  upstream i2c-sh_mobile bus driver and bu21029_ts touchscreen
+	  driver: a converter at I2C address 0x40 with its pen interrupt
+	  on IRQ0 (level low).
+
+	  The address, the pen line, the axis directions and the
+	  calibration were read from user space on one XD-JTY6030. This
+	  kernel driver path has not been run on a real device, and
+	  nothing was tried on the XD-Y6500. The converter reports HW ID
+	  0x0249, not the BU21029's 0x0229, and keeps the register setup
+	  the firmware made. The panel resistance and the I2C input clock
+	  are placeholders. The I2C module stop bit and the pin functions
+	  are not set up: they are left as the firmware set them.
+
+	  A wrong assumption could hang the machine or storm interrupts;
+	  recovery is by reset only.
+
+	  Say N unless you are deliberately testing this on a real
+	  device. With this option disabled (the default) no touch or
+	  I2C device is registered, no interrupt is requested, no clock
+	  is registered and none of these registers is accessed.

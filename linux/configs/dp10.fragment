@@ -45,3 +45,8 @@ CONFIG_FB=y
 # not been tried on the XD-Y6500, so it is off by default. To try it, replace the line below with CONFIG_SH_DP10_RTC=y.
 # The system time is then set from the RTC at boot; no RTC register is written.
 # CONFIG_SH_DP10_RTC is not set
+# Touch panel support is experimental: the parts were identified on the
+# XD-JTY6030 from user space, but this kernel driver has not been run on a
+# device, so it is off by default. To try it, replace the line below with
+# CONFIG_SH_DP10_TOUCH=y.
+# CONFIG_SH_DP10_TOUCH is not set
