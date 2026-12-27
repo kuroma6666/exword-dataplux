@@ -28,3 +28,8 @@ CONFIG_FB_DEVICE=y
 CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_INPUT=y
 CONFIG_FB=y
+# USB gadget Ethernet (CDC ECM) is experimental: it works on the XD-JTY6030
+# and has not been tried on the XD-Y6500, so it is off by default. To try it, replace the line below
+# with CONFIG_SH_DP10_USB_ETH=y and add "# CONFIG_USB_ETH_RNDIS is not set"
+# (RNDIS defaults to y once USB_ETH is selected; this port is ECM only).
+# CONFIG_SH_DP10_USB_ETH is not set
