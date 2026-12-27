@@ -27,12 +27,15 @@ cat > "$W/lx/buildroot-test/fake.sh" <<'M'
 set -e
 cd "$1"
 [ ! -e "$1/../fail" ] || exit 1
-mkdir -p target/etc/init.d target/bin images host/bin
+mkdir -p target/etc/init.d target/bin target/tmp images host/bin
+[ -e target/etc/shadow ] || echo base > target/etc/shadow
+[ -e target/bin/vi ] || ln -s busybox target/bin/vi
 [ -e target/bin/busybox ] || echo busybox > target/bin/busybox
 [ -e target/etc/inittab ] || echo base > target/etc/inittab
 overlay=$(sed -n 's/^BR2_ROOTFS_OVERLAY="\(.*\)"$/\1/p' .config)
-cp -r "$overlay/." target/
-find target -name "*~" -delete
+cp -r --remove-destination "$overlay/." target/
+find target -depth -name "*~" -exec rm -r {} +
+chmod 1777 target/tmp; chmod 600 target/etc/shadow    # 本物は device_table.txt に従う
 (cd target && find . | LC_ALL=C sort | cpio --quiet -o -H newc) > images/rootfs.cpio
 printf '#!/bin/sh\n' > host/bin/sh4aeb-buildroot-linux-musl-gcc
 chmod +x host/bin/sh4aeb-buildroot-linux-musl-gcc
@@ -84,6 +87,10 @@ chmod +x "$OV/etc/new.d/run.sh"
 mkdir "$OV/etc/a b"
 echo space > "$OV/etc/a b/c d"
 echo backup > "$OV/etc/inittab~"
+mkdir "$OV/etc/old~" "$OV/tmp"
+echo backup > "$OV/etc/old~/f"
+echo t > "$OV/tmp/t"
+echo secret > "$OV/etc/shadow"
 stops kernel "$stale" "overlay を変えると kernel は止まる"
 pass rootfs "rootfs で変更と追加を適用できる"
 same etc/inittab "$OV/etc/inittab" "変更が入る"
@@ -92,7 +99,30 @@ if cpio --quiet -itv < "$CPIO" 2> /dev/null | grep -q '^-rwxr-xr-x .*etc/new.d/r
 stops kernel "$fresh" "適用した後は kernel の照合を通る"
 
 same "etc/a b/c d" "$OV/etc/a b/c d" "空白を含む名前が入り、記録を読み戻せる"
-if cpio --quiet -it < "$CPIO" 2> /dev/null | grep -q '~$'; then ng "エディタの控え"; else ok "エディタの控えは入らない"; fi
+if cpio --quiet -it < "$CPIO" 2> /dev/null | grep -q '~'; then ng "エディタの控え"; else ok "エディタの控えは入らない"; fi
+
+mode() { # 行頭のモード、cpio 内の名前、名前
+    if cpio --quiet -itv "$2" < "$CPIO" 2> /dev/null | grep -q "^$1 "; then ok "$3"; else ng "$3"; fi
+}
+same etc/shadow "$OV/etc/shadow" "権限の付いたファイルの中身を置き換える"
+mode -rw------- etc/shadow "rootfs の後も /etc/shadow は 0600 のまま"
+mode drwxrwxrwt tmp "rootfs の後も /tmp は 1777 のまま"
+
+echo '#!/bin/sh' > "$OV/etc/vi"
+mkdir "$OV/bin"
+mv "$OV/etc/vi" "$OV/bin/vi"
+stops rootfs "make toolchain を再実行してください" "土台のリンクを置き換えるときは、toolchain の再実行を案内する"
+if grep -qF "$BR を消してから" "$W/log"; then ng "要らない削除を案内した"; fi
+pass toolchain "案内どおり toolchain を再実行できる"
+same bin/vi "$OV/bin/vi" "土台のリンクが置き換わる"
+mode -rw------- etc/shadow "toolchain の後も /etc/shadow は 0600 のまま"
+mode drwxrwxrwt tmp "toolchain の後も /tmp は 1777 のまま"
+stops kernel "$fresh" "置き換えた後は kernel の照合を通る"
+
+mv "$OV" "$W/overlay"
+stops toolchain "rootfs-overlay" "overlay を読めないと toolchain は止まる"
+if grep -qE "消えたファイル|$BR を消してから" "$W/log"; then ng "読めない overlay を、消えたファイルと扱った"; fi
+mv "$W/overlay" "$OV"
 
 ln -s inittab "$OV/etc/link"
 for s in kernel rootfs toolchain; do

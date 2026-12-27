@@ -58,10 +58,12 @@ check_rootfs_stamp() {
     fi
 }
 
-# 引数は apply_rootfs_overlay.py の終了コード。3 は $BR_OUT を消せば直る違い。それ以外は、
+# 引数は apply_rootfs_overlay.py の終了コード。3 は $BR_OUT を消せば直る違い、4 は、土台のリンクを
+# 通常のファイルで置き換えるなど、Buildroot を再実行すれば直る違い。それ以外は、
 # 消しても直らないので(overlay のシンボリックリンクなど)、表示済みの理由だけで止まる
 stop_rootfs() {
     [ "$1" -ne 3 ] || stop_rebuild
+    [ "$1" -ne 4 ] || echo "make toolchain を再実行してください($BR_OUT は消さなくてよい)" >&2
     exit 1
 }
 
@@ -84,7 +86,7 @@ do_rootfs() {
     if [ -f "$ROOTFS_STAMP" ]; then
         rootfs_records apply "$ROOTFS_STAMP" "$cpio" "$cpio.tmp" || stop_rootfs $?
     else
-        python3 "$HERE/apply_rootfs_overlay.py" apply-all "$HERE/rootfs-overlay" "$cpio" "$cpio.tmp"
+        python3 "$HERE/apply_rootfs_overlay.py" apply-all "$HERE/rootfs-overlay" "$cpio" "$cpio.tmp" || stop_rootfs $?
     fi
     mv "$cpio.tmp" "$cpio"
     write_rootfs_record "$ROOTFS_BASE"
@@ -112,7 +114,7 @@ do_toolchain() {
     echo "BR2_ROOTFS_OVERLAY=\"$HERE/rootfs-overlay\"" >> "$BR_OUT/.config"
     make -C "$BR_OUT" olddefconfig
     make -C "$BR_OUT" -j"$(nproc)"
-    # overlay の全件が正規化したモードで入っていることを確かにしてから記録を書く
+    # overlay の全件が入っていることを確かにしてから記録を書く
     python3 "$HERE/apply_rootfs_overlay.py" apply-all "$HERE/rootfs-overlay" "$BR_OUT/images/rootfs.cpio" "$BR_OUT/images/rootfs.cpio.tmp"
     mv "$BR_OUT/images/rootfs.cpio.tmp" "$BR_OUT/images/rootfs.cpio"
     write_rootfs_record "$ROOTFS_STAMP"

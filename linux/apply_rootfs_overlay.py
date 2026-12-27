@@ -26,10 +26,11 @@ rootfs-overlay の一覧(種類・モード・SHA-256)を残す。
       出力先を消して作り直す(終了コード 3)。overlay 内のシンボリックリンクと特殊ファイルも
       扱わず、止める。
 
-モードはディレクトリ 0755、ファイルは実行ビットがあれば 0755、
-無ければ 0644 に正規化する。作業コピーの umask で記録が変わったり、
+記録と、新しく足すエントリのモードは、ディレクトリ 0755、ファイルは
+実行ビットがあれば 0755、無ければ 0644 に正規化する。作業コピーの umask で記録が変わったり、
 cpio の /etc が 0770 になったりしないため(git が残すのも実行
-ビットだけである)。
+ビットだけである)。cpio に既にあるエントリでは、Buildroot が付けた権限を
+残し、ファイルの実行ビットだけを合わせる。
 
 cpio の他のエントリはそのまま保持する。置き換えるエントリは
 inode・所有者・時刻を保ち、新しいエントリの所有者と時刻は親
@@ -42,6 +43,7 @@ import sys
 
 
 REBUILD = 3     # Buildroot の出力先を消して作り直せば直る違い
+RERUN = 4       # Buildroot を増分で再実行すれば直る違い
 
 
 def fail(msg, status=1):
@@ -53,14 +55,22 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def excluded(name):
+    """Buildroot が overlay を写すときに除く名前(rsync の --exclude)。"""
+    return name.endswith("~") or name in (
+        ".empty", ".svn", ".git", ".hg", ".bzr", "CVS")
+
+
+def raise_error(e):
+    raise e         # os.walk は、既定では読めないディレクトリを黙って飛ばす
+
+
 def overlay_entries(overlay):
     """overlay の中身を {相対パス: (種類, モード, 内容か None)} で返す。"""
     entries = {}
-    for root, dirs, files in os.walk(overlay):
-        dirs.sort()
-        for name in dirs + sorted(files):
-            if name.endswith("~") or name == ".empty":
-                continue    # Buildroot も overlay の複写から除く
+    for root, dirs, files in os.walk(overlay, onerror=raise_error):
+        dirs[:] = sorted(d for d in dirs if not excluded(d))
+        for name in dirs + sorted(f for f in files if not excluded(f)):
             if "\n" in name:
                 raise ValueError("rootfs-overlay に改行を含む名前があります")
             full = os.path.join(root, name)
@@ -258,13 +268,19 @@ def apply_changed(changed, cpio_in, cpio_out):
         if found:
             entry = found[0]
             if (entry[1][1] & 0o170000) != (want_mode & 0o170000):
-                return fail("cpio の %s と overlay で種類が違います" % rel)
+                return fail("cpio の %s と overlay で種類が違います" % rel,
+                            RERUN)
             # ディレクトリのリンク数は、ハードリンクでなくても 2 以上になる
             if kind == "f" and entry[1][4] > 1:
                 return fail("cpio の %s はハードリンクです。直接適用では"
-                            "扱えません" % rel)
-            entry[1][1] = want_mode
+                            "扱えません" % rel, RERUN)
+            # Buildroot が付けた権限(/tmp の 1777、/etc/shadow の 0600 など)は
+            # 残し、ファイルの実行ビットだけを overlay に合わせる
             if kind == "f":
+                old = entry[1][1]
+                entry[1][1] = old & ~0o111
+                if mode & 0o111:
+                    entry[1][1] |= (old & 0o444) >> 2
                 entry[2] = data
             print("rootfs.cpio を更新: %s" % rel)
             continue
