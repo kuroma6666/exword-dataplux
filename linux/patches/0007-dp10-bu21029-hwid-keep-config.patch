@@ -5,6 +5,7 @@ The touch converter of the DP10 behaves like a BU21029 but reports HW ID
 that differ from this driver's defaults, so add the boolean property
 "rohm,keep-firmware-config" to skip writing them.
 
+diff --git a/drivers/input/touchscreen/bu21029_ts.c b/drivers/input/touchscreen/bu21029_ts.c
 --- a/drivers/input/touchscreen/bu21029_ts.c
 +++ b/drivers/input/touchscreen/bu21029_ts.c
 @@ -38,6 +38,8 @@
