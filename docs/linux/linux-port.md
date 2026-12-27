@@ -157,7 +157,7 @@
 
 ### 4.1 カーネルのパッチ
 
-既存ファイルの変更は `patches/` に置く。`0001` はボード、`0002` と `0003` は実験用の USB ネットワーク。
+既存ファイルの変更は `patches/` に置く。`0001` はボード、`0002`〜`0004` は実験用の USB ネットワーク。
 新規ファイルは `overlay/` に置く。
 全て GPL-2.0-only、先頭に SPDX。
 
@@ -176,6 +176,7 @@
 | `boards/mach-dp10/keys.c` | キースキャナのドライバ。20 ms ごとに 6 語を読み、要因フラグへ確認応答を書く。根拠: [dp10-keymap.md](dp10-keymap.md) |
 | `arch/sh/boards/Kconfig`（`0002`） | `SH_DP10_USB_ETH`。実験用で既定は無効。有効のときだけ、`setup.c` が USB のデバイスを、`setup-dp10.c` が割込みを、`clock-dp10.c` が仮の値の `usb0` クロックを登録する |
 | `drivers/usb/gadget/udc/r8a66597-udc.c`、`.h`（`0003`） | ビッグエンディアンの CPU への対応。`SH_DP10_USB_ETH` が無効なら組み込まれない |
+| `drivers/usb/gadget/udc/r8a66597-udc.c`（`0004`） | DP10 のときだけ、SCKE の後にオフセット `0xc2` へ `0x20` を書く。[linux-hw-notes.md](linux-hw-notes.md) の USB の節 |
 
 ### 4.2 メモリ配置と起動の流れ
 
