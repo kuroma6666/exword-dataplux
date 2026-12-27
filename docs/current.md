@@ -1,6 +1,6 @@
 # 現在地
 
-- 日付: 2026-12-26（README から移した。中身は 2026-12-06 時点のまま）
+- 日付: 2026-12-27
 - 対象: DATAPLUS 10（XD-Y6500、XD-JTY6030）。DATAPLUS 5 は [dp5-port.md](https://github.com/kuroma6666/exword-dataplux/blob/prototype/dp5/docs/linux/dp5-port.md) にある
 - 対応機種の一覧: [README](../README.md#対応機種current-supported-dataplus)
 
@@ -17,7 +17,8 @@
 - ローダを本体のメニューから起動した。
   - SD のルートのカーネルのファイルを読んだ。
   - Linux が initramfs の BusyBox のシェルのプロンプト `dp10#` まで起動した。
-  - 起動から約 6 秒の範囲である。
+  - 2026-11-28 に見たのは、起動から約 6 秒の範囲である。
+  - より長い動作は 2.2 にある。
 - fbcon が画面に出た。
 - タイマ割込みでカーネルが進んだ。
   - `/proc/interrupts` の 79 番が 563 回だった。
@@ -92,6 +93,10 @@
   - 割込みで読む構成は、A キー 1 回で停止した。
     - 原因は分かっていない。
     - ポーリングで避けている。
+  - 2026-12-27 に、`main` に入れていない試験版を XD-JTY6030 で動かした。
+    - 割込みで読んでも停止せず、キーが入った。
+    - 長押しの最中に、20 ms のポーリングに切り替わった。
+    - XD-Y6500 では試していない。
   - 根拠: [dp10-keymap.md](linux/dp10-keymap.md) 4・5 節。
 - 割込み・タイマ: 割込み表だけでタイマ割込み（IRQ 79）が入り、カーネルが進んだ。
   - 32,768 Hz のクロックは仮定である。
@@ -103,6 +108,23 @@
     - XD-JTY6030 も同じ範囲である。
   - RAM 全体 64 MiB は仮定である。
   - 根拠: [linux-port.md](linux/linux-port.md) 4.2 節、[linux-boot-protocol.md](linux/linux-boot-protocol.md)。
+- 長時間の動作: XD-JTY6030 で、試験用のカーネルが起動から 2 時間 51 分まで動き続けた。
+  - その後も、telnet と SD の読み書きができた。
+  - 日付は 2026-12-27 である。
+  - XD-Y6500 では試していない。
+  - 根拠: [linux-port.md](linux/linux-port.md) 7 節。
+- FPU: XD-JTY6030 で、FPU 版の BusyBox と links のグラフィック表示が動いた。
+  - 日付は 2026-12-27 である。
+  - カーネルのコンテキスト保存を直接確かめる試験はしていない。
+  - XD-Y6500 では試していない。
+  - 根拠: [linux-port.md](linux/linux-port.md) 1・7 節。
+- Linux からの SD: ローダは SD のルートから読めた。
+  - 既定のカーネルは SD を使わない。
+  - 実験用の設定 `CONFIG_SH_DP10_SDHI` で、XD-JTY6030 で読み書きできた。
+  - 書込みは 4 KiB のファイル 1 つで確かめた。
+  - 大きなファイルの書込み、起動用のカーネルのファイルの置き換え、XD-Y6500 は試していない。
+  - rootfs は initramfs のみである。
+  - 根拠: [linux-port.md](linux/linux-port.md) 7 節。
 - SoC の型番: コア ID は SH7734 系と読める。
   - 周辺配置は SH7734 の公開アドレスと合わない。
   - 型番は確定していない。
@@ -117,19 +139,19 @@
   - 止まった後の NMI とウォッチドッグ。
   - 表に無い機種・版での実機の動作。旧世代の DP9 を含む。
   - 根拠: [linux-kernel-load.md](linux/linux-kernel-load.md) 9.5 節。
-- 長時間の動作: 約 6 秒より長く動かしていない。
+- 長時間の動作: 2 時間 51 分より長い動作と、負荷をかけ続けた動作は確かめていない。
+  - XD-Y6500 では、長く動かす試験をしていない。
   - 画面の書込みを省いた版で 30 秒間画面が変わらなかった観測は、起動したことの確認ではない。
   - 根拠: [linux-port.md](linux/linux-port.md) 2・7 節。
 - 公開版ローダの失敗経路: 照合の不一致で戻る経路、`OPEN NG` で戻る経路、和の不一致で止まる経路は、2026-12-05 の作業用ビルドで見ただけである。
   - 根拠: [linux-kernel-load.md](linux/linux-kernel-load.md) 9.4 節。
 - キーの同定: 空白と `-` を打ったキー、b・symbol・S5.8・S6.8 の役割は未確認である。
   - 根拠: [dp10-keymap.md](linux/dp10-keymap.md) 3・5 節。
-- Linux からの SD: ローダは SD のルートから読めた。
-  - Linux の SD ドライバは未実装である。
-  - rootfs は initramfs のみである。
+- タッチ: ドライバは未作成である。
+  - XD-JTY6030 の I2C の走査では、0x40 が応答した。
+  - 座標は読んでいない。
+  - 根拠: [linux-port.md](linux/linux-port.md) 7 節、[linux-hw-notes.md](linux/linux-hw-notes.md) 7 節。
+- 電源キー、電源・バックライト・RTC、ワンショットタイマ: 触っていない、または実機で動かしていない。
   - 根拠: [linux-port.md](linux/linux-port.md) 7 節。
-- タッチ: 既定のカーネルは使わない。
-  - 実験用の設定 `CONFIG_SH_DP10_TOUCH` は、実機で確かめていない。
-  - 根拠: [linux-hw-notes.md](linux/linux-hw-notes.md) 7 節。
-- 電源キー、電源・バックライト・RTC、FPU、ワンショットタイマ: 触っていない、または実機で動かしていない。
+- FPU のコンテキスト保存: 直接確かめる試験はしていない。
   - 根拠: [linux-port.md](linux/linux-port.md) 7 節。

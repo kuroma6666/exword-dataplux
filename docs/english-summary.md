@@ -16,7 +16,11 @@ The Japanese documents are the primary text. This page summarizes them.
   - The scope is the SH generations, DATAPLUS 1-10. The later Arm models (XD-SR and after) are out of scope.
 - Verified on those units:
   - A boot from a loader to the `dp10#` shell prompt on the framebuffer console.
-    - About 6 seconds of runtime.
+    - About 6 seconds of runtime on 2026-11-28.
+  - On the XD-JTY6030 only (2026-12-27):
+    - A test kernel stayed up for 2 hours 51 minutes, and telnet and SD reads and writes still worked afterwards.
+    - A userland built with FPU instructions ran, including the graphics mode of links.
+    - microSD reads, and a write of one 4 KiB file, with the experimental `CONFIG_SH_DP10_SDHI`.
   - Timer interrupts.
   - Keyboard input by 20 ms polling from boot, with no diagnostic overlay.
     - Typing `ls` and `uname -a` worked.
@@ -36,8 +40,9 @@ The Japanese documents are the primary text. This page summarizes them.
   - A build that returned -2 went back to the library.
   - Other return values were not tried.
 - Not verified:
-  - Long runs.
-  - SD access from Linux.
+  - Runs longer than 2 hours 51 minutes, runs under sustained load, and long runs on the XD-Y6500.
+  - Large SD writes, replacing the boot kernel file from Linux, and SD access on the XD-Y6500.
+  - FPU context saving (no direct test).
   - Touch.
   - Power key, backlight, RTC.
   - Most keys.
