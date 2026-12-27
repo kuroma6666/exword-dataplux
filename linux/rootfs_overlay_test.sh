@@ -94,7 +94,7 @@ pass toolchain "追加・変更だけなら toolchain を再実行できる"
 
 rm "$OV/etc/new.d/run.sh"
 stops kernel "$stale" "overlay から消すと kernel は止まる"
-stops rootfs "取り除けません" "消したファイルは rootfs では適用できない"
+stops rootfs "$BR を消してから" "消したファイルは rootfs では適用できない"
 stops toolchain "$BR を消してから" "消したファイルが残る toolchain の再実行は止まる"
 stops kernel "$stale" "止まった後も kernel は通らない"
 echo new > "$OV/etc/new.d/run.sh"
@@ -102,18 +102,44 @@ chmod +x "$OV/etc/new.d/run.sh"
 
 echo '# changed' >> "$W/top/linux/configs/buildroot_dp10_defconfig"
 stops kernel "$stale" "defconfig を変えると kernel は止まる"
-stops rootfs "直接適用では反映できません" "defconfig の変更は rootfs では適用できない"
+stops rootfs "$BR を消してから" "defconfig の変更は rootfs では適用できない"
 stops toolchain "$BR を消してから" "defconfig を変えた toolchain の再実行は止まる"
 rm -r -- "$BR"
 pass toolchain "出力先を消せば toolchain で作り直せる"
 stops kernel "$fresh" "作り直した後は kernel の照合を通る"
 
-touch "$W/lx/fail"
-if build toolchain; then ng "失敗する toolchain"; fi
-rm "$W/lx/fail"
-stops kernel "の記録" "toolchain が途中で失敗すると記録が残らず kernel は止まる"
-pass rootfs "記録が無ければ rootfs で全件適用して復旧できる"
+# 途中で失敗した toolchain
+fail_toolchain() {
+    touch "$W/lx/fail"
+    if build toolchain; then ng "失敗する toolchain"; fi
+    rm "$W/lx/fail"
+}
+fail_toolchain
+stops kernel "の記録" "toolchain が途中で失敗すると完成の記録が残らず kernel は止まる"
+pass toolchain "失敗した toolchain は、変更が無ければ再実行できる"
+fail_toolchain
+mv "$OV/etc/new.d" "$W/new.d"
+stops toolchain "$BR を消してから" "失敗の後に overlay から消しても toolchain は止まる"
+stops rootfs "$BR を消してから" "失敗の後に overlay から消しても rootfs は止まる"
+mv "$W/new.d" "$OV/etc/new.d"
+pass rootfs "失敗の後でも、rootfs.cpio があれば rootfs で復旧できる"
 stops kernel "$fresh" "復旧した後は kernel の照合を通る"
+
+# この検査より前に作った、記録の無い out-br
+rm "$BR/.rootfs-stamp" "$BR/.rootfs-base"
+stops toolchain "make rootfs で記録を作れます" "記録の無い out-br では toolchain は止まる"
+cp "$W/top/linux/configs/buildroot_dp10_defconfig" "$W/defconfig"
+echo '# changed again' >> "$W/top/linux/configs/buildroot_dp10_defconfig"
+stops rootfs "$BR を消してから" "記録が無く defconfig が違えば rootfs は止まる"
+mv "$W/defconfig" "$W/top/linux/configs/buildroot_dp10_defconfig"
+pass rootfs "記録が無く defconfig が同じなら rootfs で記録を作れる"
+stops kernel "$fresh" "記録を作った後は kernel の照合を通る"
+pass toolchain "記録を作った後は toolchain を再実行できる"
+mv "$BR/.rootfs-base" "$W/base"
+mv "$CPIO" "$W/cpio"
+stops toolchain "$BR を消してから" "記録も rootfs.cpio も無い途中の out-br では toolchain は止まる"
+mv "$W/base" "$BR/.rootfs-base"
+mv "$W/cpio" "$CPIO"
 echo broken > "$BR/.rootfs-stamp"
 stops kernel "記録の形式が分かりません" "壊れた記録では kernel は止まる"
 echo "$n 件すべて合格"

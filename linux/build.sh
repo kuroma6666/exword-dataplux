@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # DP10 用 Linux のビルド(WSL)。取得物・ソース・生成物は $LX に置き、リポジトリには入れない。
-# 最上位の `make kernel`、`make kimg` から呼ぶ(make と同じ変数 O、LX を使う)。
+# 最上位の `make rootfs`、`make kernel`、`make kimg` から呼ぶ(make と同じ変数 O、LX を使う)。
 # usage: bash linux/build.sh [toolchain|rootfs|kernel|kimg|all]   (既定 all)
 #   toolchain: Buildroot で sh4aeb + musl のツールチェーンと BusyBox の rootfs(cpio)を作る(初回は 1 時間前後)
 #   rootfs   : rootfs-overlay の追加・変更を既存の rootfs.cpio へ適用して鮮度記録を更新する
@@ -21,6 +21,7 @@ SHA256_KERNEL=$LINUX_SHA256
 SHA256_BUILDROOT=$BUILDROOT_SHA256
 BR_OUT=$LX/out-br
 ROOTFS_STAMP=$BR_OUT/.rootfs-stamp
+ROOTFS_BASE=$BR_OUT/.rootfs-base
 KSRC=$LX/dp10/linux
 OUT=${OUT:-$LX/out}
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin   # Windows 側の PATH(空白入り)を持ち込まない
@@ -32,56 +33,73 @@ fetch() {
     echo "$sha256  $LX/$file" | sha256sum -c - || { echo "sha256 mismatch: $LX/$file (delete it and retry)" >&2; exit 1; }
 }
 
-# rootfs.cpio の鮮度記録。toolchain 作成時に buildroot defconfig と
-# rootfs-overlay の SHA-256 を $ROOTFS_STAMP へ残し、kernel で照合する。
-# overlay が rootfs に入るのは toolchain 実行時だけなので、記録が無い・
-# 違う rootfs をそのまま内蔵すると、古い inittab のまま気付かずビルドが
-# 進む(カーネル側の prep-stamp と同型の検査)。記録は cpio と同じ
-# $BR_OUT に置くので、LX を共用しても一緒に移動する。
-write_rootfs_stamp() {
+# rootfs の記録は 2 つあり、どちらも buildroot defconfig と rootfs-overlay の SHA-256 である。
+#   .rootfs-stamp: 完成した rootfs.cpio の中身。kernel で照合し、記録が無いか違えば止める。
+#                  overlay が rootfs に入るのは toolchain と rootfs の実行時だけなので、照合しないと
+#                  古い inittab などを内蔵したまま気付かずビルドが進む。
+#   .rootfs-base : Buildroot の出力先($BR_OUT)に入れたもの。make の前に書き、make が失敗しても残す。
+#                  増分の再実行では、外したパッケージと overlay から消したファイルが出力先に残るので、
+#                  それらがあれば toolchain と rootfs を止める。
+rootfs_records() {   # manifest 以外の副命令に、記録・overlay・defconfig を渡す
+    python3 "$HERE/apply_rootfs_overlay.py" "$1" "$2" "$HERE/rootfs-overlay" "$HERE/configs/buildroot_dp10_defconfig" "${@:3}"
+}
+
+write_rootfs_record() {
     # 書けなかったときに空の記録を残さないよう、別名で書いてから置き換える
-    python3 "$HERE/apply_rootfs_overlay.py" manifest "$HERE/rootfs-overlay" "$HERE/configs/buildroot_dp10_defconfig" > "$ROOTFS_STAMP.tmp"
-    mv "$ROOTFS_STAMP.tmp" "$ROOTFS_STAMP"
+    python3 "$HERE/apply_rootfs_overlay.py" manifest "$HERE/rootfs-overlay" "$HERE/configs/buildroot_dp10_defconfig" > "$1.tmp"
+    mv "$1.tmp" "$1"
 }
 
 check_rootfs_stamp() {
-    if ! python3 "$HERE/apply_rootfs_overlay.py" check "$ROOTFS_STAMP" "$HERE/rootfs-overlay" "$HERE/configs/buildroot_dp10_defconfig"; then
+    if ! rootfs_records check "$ROOTFS_STAMP"; then
         echo "rootfs.cpio($BR_OUT/images/rootfs.cpio)が今の rootfs-overlay・defconfig と合いません" >&2
-        echo "overlay の追加・変更だけなら bash linux/build.sh rootfs で反映できます。記録が無いときも同じですが、以前に overlay から消したファイルは残ることがあります。defconfig の変更と overlay からの削除は、$BR_OUT を消してから bash linux/build.sh toolchain で作り直してください(自動では消しません)" >&2
+        echo "make rootfs を実行してください(O か LX を指定していれば同じ指定で)。直接反映できない変更なら、そこで止まって方法を表示します" >&2
         exit 1
     fi
 }
 
-# overlay の追加・変更を既存の rootfs.cpio へ直接適用して記録を更新する。
-# defconfig の変更と overlay からの削除は適用できず止まる(helper が判定)。
+stop_rebuild() {
+    echo "$BR_OUT を消してから make toolchain で作り直してください(自動では消しません。1 時間前後かかります)" >&2
+    exit 1
+}
+
+# overlay の追加・変更を、既存の rootfs.cpio へ直接適用して記録を更新する。
 do_rootfs() {
-    [ -f "$BR_OUT/images/rootfs.cpio" ] || { echo "rootfs.cpio が無い: $BR_OUT/images/rootfs.cpio(先に bash linux/build.sh toolchain)" >&2; exit 1; }
-    if [ ! -f "$ROOTFS_STAMP" ]; then
-        # 記録が無い既存 rootfs(この検査より前に作られたもの)の復旧。
-        # overlay 全件を適用して記録を作る。overlay から消えたファイルは
-        # 土台側と判別できないため残ることがある。その場合は $BR_OUT を消して作り直す。
-        echo "rootfs の記録が無いため、overlay 全件を適用して記録を作ります。overlay から消えたファイルは残ることがあります" >&2
-        python3 "$HERE/apply_rootfs_overlay.py" apply-all "$HERE/rootfs-overlay" "$BR_OUT/images/rootfs.cpio" "$BR_OUT/images/rootfs.cpio.tmp"
+    local cpio=$BR_OUT/images/rootfs.cpio used=$LX/buildroot-$BRVER/configs/buildroot_dp10_defconfig
+    [ -f "$cpio" ] || { echo "rootfs.cpio が無い: $cpio(先に make toolchain)" >&2; exit 1; }
+    if [ -f "$ROOTFS_BASE" ]; then
+        rootfs_records check-base "$ROOTFS_BASE" || stop_rebuild
     else
-        python3 "$HERE/apply_rootfs_overlay.py" apply "$ROOTFS_STAMP" "$HERE/rootfs-overlay" "$HERE/configs/buildroot_dp10_defconfig" "$BR_OUT/images/rootfs.cpio" "$BR_OUT/images/rootfs.cpio.tmp"
+        # 記録を付ける前の版で作った rootfs。defconfig は、そのとき Buildroot へ写したものと比べる
+        cmp -s "$used" "$HERE/configs/buildroot_dp10_defconfig" || { echo "rootfs の記録が無く、作ったときの defconfig($used)も今のものと一致しません" >&2; stop_rebuild; }
+        echo "rootfs の記録がありません。overlay の全件を適用して記録を作ります。以前に overlay から消したファイルは残ることがあります" >&2
     fi
-    mv "$BR_OUT/images/rootfs.cpio.tmp" "$BR_OUT/images/rootfs.cpio"
-    write_rootfs_stamp
+    if [ -f "$ROOTFS_STAMP" ]; then
+        rootfs_records apply "$ROOTFS_STAMP" "$cpio" "$cpio.tmp" || stop_rebuild
+    else
+        python3 "$HERE/apply_rootfs_overlay.py" apply-all "$HERE/rootfs-overlay" "$cpio" "$cpio.tmp"
+    fi
+    mv "$cpio.tmp" "$cpio"
+    write_rootfs_record "$ROOTFS_BASE"
+    write_rootfs_record "$ROOTFS_STAMP"
 }
 
 do_toolchain() {
-    # 増分の再実行では、外したパッケージと overlay から消したファイルが $BR_OUT に残る。
-    # 残ったまま新しい記録を書くと鮮度検査を通ってしまうので、先に止める
-    if [ -f "$ROOTFS_STAMP" ] && ! python3 "$HERE/apply_rootfs_overlay.py" check-base "$ROOTFS_STAMP" "$HERE/rootfs-overlay" "$HERE/configs/buildroot_dp10_defconfig"; then
-        echo "$BR_OUT を消してから、もう一度実行してください(自動では消しません。再作成に 1 時間前後かかります)" >&2
+    if [ -f "$ROOTFS_BASE" ]; then
+        rootfs_records check-base "$ROOTFS_BASE" || stop_rebuild
+    elif [ -f "$BR_OUT/images/rootfs.cpio" ]; then
+        echo "$BR_OUT に rootfs の記録がありません。この検査より前に作ったものなら、make rootfs で記録を作れます" >&2
         exit 1
+    elif [ -e "$BR_OUT/.config" ]; then
+        echo "$BR_OUT は途中までで、rootfs の記録がありません" >&2
+        stop_rebuild
     fi
-    # 途中で失敗したら記録の無いままにする
-    rm -f "$ROOTFS_STAMP"
     fetch "$BUILDROOT_URL" "buildroot-$BRVER.tar.xz" "$SHA256_BUILDROOT"
     [ -d "$LX/buildroot-$BRVER" ] || tar -C "$LX" -xf "$LX/buildroot-$BRVER.tar.xz"
     cp "$HERE/configs/buildroot_dp10_defconfig" "$LX/buildroot-$BRVER/configs/"
     mkdir -p "$BR_OUT"
+    rm -f "$ROOTFS_STAMP"   # make が途中で失敗したら、完成の記録は無いままにする
+    write_rootfs_record "$ROOTFS_BASE"
     make -C "$LX/buildroot-$BRVER" O="$BR_OUT" buildroot_dp10_defconfig
     # rootfs のオーバーレイ(inittab など)は作業コピーの絶対パスが要るので、ここで足す
     echo "BR2_ROOTFS_OVERLAY=\"$HERE/rootfs-overlay\"" >> "$BR_OUT/.config"
@@ -90,7 +108,7 @@ do_toolchain() {
     # overlay の全件が正規化したモードで入っていることを確かにしてから記録を書く
     python3 "$HERE/apply_rootfs_overlay.py" apply-all "$HERE/rootfs-overlay" "$BR_OUT/images/rootfs.cpio" "$BR_OUT/images/rootfs.cpio.tmp"
     mv "$BR_OUT/images/rootfs.cpio.tmp" "$BR_OUT/images/rootfs.cpio"
-    write_rootfs_stamp
+    write_rootfs_record "$ROOTFS_STAMP"
 }
 
 # 展開済みソースに使った版・tarball・パッチの SHA-256 と、overlay のファイル名の一覧。
