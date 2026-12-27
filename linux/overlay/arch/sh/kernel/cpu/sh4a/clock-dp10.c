@@ -3,7 +3,8 @@
  * CASIO EX-word DP10 clocks. The CPG is never written: the clock tree is left as the
  * firmware set it. Only a fixed "cpu_clk" is registered, because arch/sh derives
  * loops_per_jiffy (udelay/mdelay) from it. The experimental CONFIG_SH_DP10_USB_ETH (default
- * off) adds a placeholder "usb0" clock.
+ * off) adds a placeholder "usb0" clock, and CONFIG_SH_DP10_SDHI (default off) a placeholder
+ * SDHI clock.
  *
  * The CPU frequency is not decoded yet, so 100 MHz is only a placeholder. The SoC family goes
  * up to 533 MHz (docs/spec/soc-identification.md). If this machine runs faster than 100 MHz,
@@ -37,10 +38,27 @@ static struct clk dp10_usb_clk = {
 };
 #endif
 
+#ifdef CONFIG_SH_DP10_SDHI
+/*
+ * SDHI input clock, a placeholder like the CPU one. The firmware starts the
+ * card with CLK_CTL divider 0x20 (1/128) and reads with 0x100 (1/2); if its
+ * start clock is the usual 400 kHz, the input is about 51 MHz. If the input
+ * is faster than this value, the card clock is faster by the same ratio.
+ */
+#define DP10_SDHI_CLK_HZ_PLACEHOLDER	50000000UL
+
+static struct clk dp10_sdhi_clk = {
+	.rate = DP10_SDHI_CLK_HZ_PLACEHOLDER,
+};
+#endif
+
 static struct clk_lookup lookups[] = {
 	CLKDEV_CON_ID("cpu_clk", &dp10_cpu_clk),
 #ifdef CONFIG_SH_DP10_USB_ETH
 	CLKDEV_CON_ID("usb0", &dp10_usb_clk),
+#endif
+#ifdef CONFIG_SH_DP10_SDHI
+	CLKDEV_DEV_ID("sh_mobile_sdhi.0", &dp10_sdhi_clk),
 #endif
 };
 
@@ -52,6 +70,11 @@ int __init arch_clk_init(void)
 		return ret;
 #ifdef CONFIG_SH_DP10_USB_ETH
 	ret = clk_register(&dp10_usb_clk);
+	if (ret)
+		return ret;
+#endif
+#ifdef CONFIG_SH_DP10_SDHI
+	ret = clk_register(&dp10_sdhi_clk);
 	if (ret)
 		return ret;
 #endif

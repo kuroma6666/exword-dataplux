@@ -1,0 +1,41 @@
+--- a/arch/sh/boards/Kconfig
++++ b/arch/sh/boards/Kconfig
+@@ -411,6 +411,38 @@
+ 
+ 	  If unsure, say N.
+ 
++config SH_DP10_SDHI
++	bool "CASIO EX-word DP10 microSD (SDHI, experimental)"
++	depends on SH_DP10
++	default n
++	select BLOCK
++	select MMC
++	select MMC_BLOCK
++	select MMC_SDHI
++	help
++	  Experimental, opt-in only. This registers the DP10 microSD
++	  host (SDHI-compatible, 16-bit registers 4 bytes apart at
++	  physical 0x04D00000) for the upstream renesas_sdhi/tmio
++	  driver, in PIO mode.
++
++	  The interrupt source of this host is not known, so the
++	  board code polls the status registers from a timer and
++	  calls the driver's handler from there. Transfers are
++	  therefore slower than with a real interrupt. The card
++	  detect bit stays 0 with a card inserted, so the slot is
++	  treated as non-removable: a card must be in the slot at
++	  boot. The card holds the loader and the kernel image, so
++	  mount it read-only unless you mean to change it.
++
++	  With this option off (the default) the device is not
++	  registered and no SDHI register is accessed.
++
++	  Partition and filesystem support are not selected here.
++	  Add CONFIG_MSDOS_PARTITION, CONFIG_VFAT_FS and the NLS
++	  options to the configuration to mount the card.
++
++	  If unsure, say N.
++
+ source "arch/sh/boards/mach-r2d/Kconfig"
+ source "arch/sh/boards/mach-highlander/Kconfig"
+ source "arch/sh/boards/mach-sdk7780/Kconfig"

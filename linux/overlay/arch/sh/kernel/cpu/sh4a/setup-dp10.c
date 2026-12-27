@@ -48,14 +48,6 @@ static struct intc_vect vectors[] __initdata = {
 };
 
 static struct intc_mask_reg mask_registers[] __initdata = {
-#ifdef CONFIG_SH_DP10_SDHI
-	/* The loader masks every source in IMR0-12, so something has to unmask
-	 * SDHI. SH7724 force-enables these three bits at boot and has no entry
-	 * named SDHI1; that they belong to its three SDHI1 vectors is inferred,
-	 * and that the DP10 matches is an assumption. */
-	{ 0xa4080080, 0xa40800c0, 8, /* IMR0 / IMCR0 */
-	  { 0, 0, 0, 0, 0, ENABLED, ENABLED, ENABLED } },
-#endif
 	{ 0xa4080088, 0xa40800c8, 8, /* IMR2 / IMCR2 */
 	  { 0, 0, 0, 0, 0, 0, 0, TMR3 } },
 	{ 0xa4080094, 0xa40800d4, 8, /* IMR5 / IMCR5 */
@@ -84,14 +76,7 @@ static struct intc_prio_reg prio_registers[] __initdata = {
 #endif
 	{ 0xa4080018, 0, 16, 4, /* IPRG */ { 0, TMR1, TMR2, 0 } },
 	{ 0xa4080020, 0, 16, 4, /* IPRI */ { TMR4, 0, 0, 0 } },
-	{ 0xa4080024, 0, 16, 4, /* IPRJ */
-	  { TMR0, 0, 0,
-#ifdef CONFIG_SH_DP10_SDHI
-	    SDHI
-#else
-	    0
-#endif
-	  } },
+	{ 0xa4080024, 0, 16, 4, /* IPRJ */ { TMR0, 0, 0, 0 } },
 	{ 0xa4080028, 0, 16, 4, /* IPRK */ { RTC_PRI, 0, 0, 0 } },
 	{ 0xa4140010, 0, 32, 4, /* INTPRI00 */
 	  { IRQ0, IRQ1, IRQ2, IRQ3, IRQ4, IRQ5, IRQ6, IRQ7 } },
@@ -99,9 +84,6 @@ static struct intc_prio_reg prio_registers[] __initdata = {
 
 static struct intc_desc intc_desc __initdata = {
 	.name = "dp10",
-#ifdef CONFIG_SH_DP10_SDHI
-	.force_enable = ENABLED,
-#endif
 	.hw = INTC_HW_DESC(vectors, NULL, mask_registers, prio_registers,
 			   NULL, NULL),
 };
