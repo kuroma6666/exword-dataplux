@@ -54,9 +54,10 @@
   - 別の機種・版では、先へ進まず本体へ戻る。
   - 根拠: [linux-kernel-load.md](linux-kernel-load.md) 9 節
   - 2 機種とも `dp10#` まで起動した。根拠: 2 節
-- ユーザーランドは Buildroot の sh4aeb + musl、静的リンク、`sh4a-nofpu`（ソフト浮動小数点）。
+- ユーザーランドは Buildroot の sh4aeb + musl、静的リンク、`sh4a`（FPU を使う）。
   - カーネルは `CONFIG_SH_FPU=y`。
-  - FPU のコンテキスト保存の経路は、実機で実行したか確かめていない。
+  - XD-JTY6030 で、FPU 版の BusyBox と、浮動小数点を多く使うプログラム（links のグラフィック表示）が動いた（2026-12-27）。links がページを読んでから画像を取りに行くまでが、ソフト浮動小数点の版の 22 秒から 6 秒になった（1 回ずつの計測）。
+  - FPU のコンテキスト保存が正しいかを、直接確かめる試験はしていない。
 - 画面出力は 1 か所（`dp10_lcd_refresh()`）に集約した。
   - 必要な操作の種類は [linux-hw-notes.md](linux-hw-notes.md) 5 節。
 - キーは、割込みで読む構成では実機で停止し、20 ms ごとのポーリングで読む構成では打てた。
@@ -145,7 +146,7 @@
 | gcc / binutils | 15.3.0 / 2.45.1。Buildroot が作る sh4aeb-buildroot-linux-musl |
 | C ライブラリ | musl 1.2.6。静的リンク。uClibc-ng は、Buildroot が sh4a の型を持たず（sh4 / sh4eb のみ）、musl を採った |
 | BusyBox | 1.38.0 |
-| ユーザーランドの浮動小数点 | ソフト。gcc を `--with-cpu=m4a-nofpu` で作る。ELF フラグ `sh4a-nofpu`。カーネル側の FPU の代替実装は使わない |
+| ユーザーランドの浮動小数点 | FPU。gcc を `--with-cpu=m4a` で作る。ELF フラグ `sh4a`。カーネル側の FPU の代替実装は使わない |
 
 - ビルドの生成物の置き場は、リポジトリの外に取る。数 GB。
 - 所要は次のとおり。
@@ -157,7 +158,7 @@
 
 ### 4.1 カーネルのパッチ
 
-既存ファイルの変更は 1 つのパッチに置く。
+既存ファイルの変更は `patches/` に置く。`0001` はボード、`0002`〜`0004` は実験用の USB ネットワーク。
 新規ファイルは `overlay/` に置く。
 全て GPL-2.0-only、先頭に SPDX。
 
@@ -170,11 +171,13 @@
 | `kernel/cpu/sh4a/clock-dp10.c` | 固定の `cpu_clk`。100MHz の仮値。実周波数は未解読で、これより高ければ遅延が短く出る。CPG は書かない |
 | `boards/mach-dp10/setup.c` | マシンベクタ。早期コンソールの登録、VRAM の `memblock_reserve`、タイマの登録 |
 | `boards/mach-dp10/console.c` | 早期（boot）コンソール。8x8 フォントで VRAM の P2 に直接描く。スクロールせず、下端で先頭へ戻り次の行を消す。`CON_BOOT` |
-| `boards/mach-dp10/timer.c` | clockevent（A44D ch0。周期とワンショット）。clocksource・sched_clock（ch5。2 回読んで一致するまで繰り返し、反転）。クロックは 32,768Hz の仮定 |
+| `boards/mach-dp10/timer.c` | clockevent（A44D ch0。周期とワンショット）。clocksource・sched_clock（ch5。2 回読んで一致するまで、最大 100 回繰り返し、反転）。クロックは 32,768Hz の仮定 |
 | `boards/mach-dp10/fb.c` | fbdev。VRAM を P1（キャッシュあり）のシステムメモリとして公開する。`fb_deferred_io` と fbcon の描画の damage フックから、遅延（HZ/25）で更新する。更新はデータキャッシュの書戻し + `dp10_lcd_refresh()` |
 | `boards/mach-dp10/lcd.c` | `dp10_lcd_refresh()`: パネルの窓の指定、LCDC の設定、ワンショット転送の起動、フレーム終了の待ちを行う。画面更新はこの 1 か所に集約。関与するレジスタは [linux-hw-notes.md](linux-hw-notes.md) 5 節 |
 | `boards/mach-dp10/keys.c` | キースキャナのドライバ。20 ms ごとに 6 語を読み、要因フラグへ確認応答を書く。根拠: [dp10-keymap.md](dp10-keymap.md) |
-| `boards/mach-dp10/Kconfig` | `SH_DP10_SDHI`（microSD）。実験用で既定は無効。有効のときだけ、`setup.c` が SDHI のデバイスを、`setup-dp10.c` が割込みを、`clock-dp10.c` が仮の値のクロックを登録する |
+| `arch/sh/boards/Kconfig`（`0002`） | `SH_DP10_USB_ETH`。実験用で既定は無効。有効のときだけ、`setup.c` が USB のデバイスを、`setup-dp10.c` が割込みを、`clock-dp10.c` が仮の値の `usb0` クロックを登録する |
+| `drivers/usb/gadget/udc/r8a66597-udc.c`、`.h`（`0003`） | ビッグエンディアンの CPU への対応。`SH_DP10_USB_ETH` が無効なら組み込まれない |
+| `drivers/usb/gadget/udc/r8a66597-udc.c`（`0004`） | DP10 のときだけ、SCKE の後にオフセット `0xc2` へ `0x20` を書く。[linux-hw-notes.md](linux-hw-notes.md) の USB の節 |
 
 ### 4.2 メモリ配置と起動の流れ
 
@@ -203,6 +206,7 @@ Buildroot が作る rootfs をカーネルに内蔵する（`CONFIG_INITRAMFS_SO
 
 - rootfs は BusyBox 静的、約 1 MiB の cpio。
 - `rootfs-overlay/etc/inittab` が `/proc`・`/sys` をマウントし、`tty0` に BusyBox の `sh` を respawn する。
+- `rootfs-overlay/etc/dp10-usb-net.sh` が、USB のデバイス側の機能があるときだけ、`usb0` に `192.168.7.2/24` を付ける。無ければすぐに終わる。
 - `/etc/profile` が、起動時に次を表示する。ログの確認用。
   - `uname -a`
   - `/proc/interrupts`
@@ -248,7 +252,7 @@ dp10# _
 
 | 壁 | 原因 | 対応 |
 |---|---|---|
-| Buildroot の musl で busybox がリンクできない | `BR2_TARGET_OPTIMIZATION` に `-m4a-nofpu` を入れると、gcc が sysroot に接尾辞 `m4a-nofpu` を付ける | gcc の既定 CPU を `--with-cpu=m4a-nofpu` にし、CFLAGS には入れない |
+| Buildroot の musl で busybox がリンクできない | `BR2_TARGET_OPTIMIZATION` に `-m4a-nofpu` を入れると、gcc が sysroot に接尾辞 `m4a-nofpu` を付ける | gcc の既定 CPU を `--with-cpu` で決め、CFLAGS には入れない |
 | カーネルのビルドが `-m4-nofpu` で止まる | arch/sh/Makefile の代替が無条件 | パッチ。cc-option で確認 |
 | カーネルが 0x0C000000 に置かれない | tinyconfig の `PHYSICAL_START` が 0x08000000 | 設定の断片で 0x0C000000 に |
 | vmlinux.bin が `_text` から始まる | `objcopy -O binary` は最初の節から出力 | kimg の宛先を `_text` の物理（0x0C001000）にする |
