@@ -54,9 +54,10 @@
   - 別の機種・版では、先へ進まず本体へ戻る。
   - 根拠: [linux-kernel-load.md](linux-kernel-load.md) 9 節
   - 2 機種とも `dp10#` まで起動した。根拠: 2 節
-- ユーザーランドは Buildroot の sh4aeb + musl、静的リンク、`sh4a-nofpu`（ソフト浮動小数点）。
+- ユーザーランドは Buildroot の sh4aeb + musl、静的リンク、`sh4a`（FPU を使う）。
   - カーネルは `CONFIG_SH_FPU=y`。
-  - FPU のコンテキスト保存の経路は、実機で実行したか確かめていない。
+  - XD-JTY6030 で、FPU 版の BusyBox と、浮動小数点を多く使うプログラム（links のグラフィック表示）が動いた（2026-12-27）。links がページを読んでから画像を取りに行くまでが、ソフト浮動小数点の版の 22 秒から 6 秒になった（1 回ずつの計測）。
+  - FPU のコンテキスト保存が正しいかを、直接確かめる試験はしていない。
 - 画面出力は 1 か所（`dp10_lcd_refresh()`）に集約した。
   - 必要な操作の種類は [linux-hw-notes.md](linux-hw-notes.md) 5 節。
 - キーは、割込みで読む構成では実機で停止し、20 ms ごとのポーリングで読む構成では打てた。
@@ -145,7 +146,7 @@
 | gcc / binutils | 15.3.0 / 2.45.1。Buildroot が作る sh4aeb-buildroot-linux-musl |
 | C ライブラリ | musl 1.2.6。静的リンク。uClibc-ng は、Buildroot が sh4a の型を持たず（sh4 / sh4eb のみ）、musl を採った |
 | BusyBox | 1.38.0 |
-| ユーザーランドの浮動小数点 | ソフト。gcc を `--with-cpu=m4a-nofpu` で作る。ELF フラグ `sh4a-nofpu`。カーネル側の FPU の代替実装は使わない |
+| ユーザーランドの浮動小数点 | FPU。gcc を `--with-cpu=m4a` で作る。ELF フラグ `sh4a`。カーネル側の FPU の代替実装は使わない |
 
 - ビルドの生成物の置き場は、リポジトリの外に取る。数 GB。
 - 所要は次のとおり。
@@ -247,7 +248,7 @@ dp10# _
 
 | 壁 | 原因 | 対応 |
 |---|---|---|
-| Buildroot の musl で busybox がリンクできない | `BR2_TARGET_OPTIMIZATION` に `-m4a-nofpu` を入れると、gcc が sysroot に接尾辞 `m4a-nofpu` を付ける | gcc の既定 CPU を `--with-cpu=m4a-nofpu` にし、CFLAGS には入れない |
+| Buildroot の musl で busybox がリンクできない | `BR2_TARGET_OPTIMIZATION` に `-m4a-nofpu` を入れると、gcc が sysroot に接尾辞 `m4a-nofpu` を付ける | gcc の既定 CPU を `--with-cpu` で決め、CFLAGS には入れない |
 | カーネルのビルドが `-m4-nofpu` で止まる | arch/sh/Makefile の代替が無条件 | パッチ。cc-option で確認 |
 | カーネルが 0x0C000000 に置かれない | tinyconfig の `PHYSICAL_START` が 0x08000000 | 設定の断片で 0x0C000000 に |
 | vmlinux.bin が `_text` から始まる | `objcopy -O binary` は最初の節から出力 | kimg の宛先を `_text` の物理（0x0C001000）にする |
