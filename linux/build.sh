@@ -113,6 +113,8 @@ prep_kernel() {
 }
 
 do_kernel() {
+    # ブートログの版の行（Linux version ... (user@host)）に、ビルドした機械の名前を出さない
+    export KBUILD_BUILD_USER=dataplux KBUILD_BUILD_HOST=build
     [ -x "$BR_OUT/host/bin/sh4aeb-buildroot-linux-musl-gcc" ] || { echo "toolchain が無い: $BR_OUT(先に bash linux/build.sh toolchain。または LX に作成済みの場所を指定)" >&2; exit 1; }
     # 途中で失敗した展開も含め、ソースがあれば必ず照合する(記録が無ければ止まる)
     if [ -e "$KSRC" ]; then
