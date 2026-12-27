@@ -1,0 +1,29 @@
+--- a/arch/sh/boards/Kconfig
++++ b/arch/sh/boards/Kconfig
+@@ -441,6 +441,26 @@
+ 
+ 	  If unsure, say N.
+ 
++config SH_DP10_RTC
++	bool "CASIO EX-word DP10 RTC (read only, experimental)"
++	depends on SH_DP10
++	default n
++	select RTC_CLASS
++	help
++	  Experimental, opt-in only, not verified on real hardware. This
++	  reads the on-chip RTC at physical 0x0413FEC0, which the firmware
++	  maintains, and sets the Linux system time from it at boot. No RTC
++	  register is written: the time cannot be set from Linux and there
++	  is no alarm or interrupt.
++
++	  The clock holds the time shown by the machine (local time), and
++	  Linux takes it as UTC.
++
++	  With this option off (the default) the device is not registered
++	  and no RTC register is accessed.
++
++	  If unsure, say N.
++
+ source "arch/sh/boards/mach-r2d/Kconfig"
+ source "arch/sh/boards/mach-highlander/Kconfig"
+ source "arch/sh/boards/mach-sdk7780/Kconfig"
