@@ -183,8 +183,9 @@
 | `boards/mach-dp10/sdhi.c` | SD のホスト（物理 `0x04d00000`）を `renesas_sdhi` に渡す。割込みの要因が分からないので、タイマで状態を読み、仮の割込みからドライバの処理を呼ぶ。カードの検出のビットが立たないので、抜けないスロットとして登録する。[linux-hw-notes.md](linux-hw-notes.md) の SD の節 |
 | `arch/sh/boards/Kconfig`（`0006`） | `SH_DP10_RTC`。実験用で既定は無効。XD-JTY6030 で時刻を読めた |
 | `boards/mach-dp10/rtc.c` | RTC（物理 `0x0413fec0`）を読むだけのドライバ。レジスタには書かない。起動時にシステム時刻へ取り込む。[linux-hw-notes.md](linux-hw-notes.md) の RTC の節 |
-| `boards/mach-dp10/touch.c`、`Kconfig` | `SH_DP10_TOUCH`（タッチ）。実験用で既定は無効。有効のときだけ、`touch.c` が I2C とタッチ用の変換器のデバイスを、`setup-dp10.c` が割込みを、`clock-dp10.c` が仮の値のクロックを登録する。読み取りは Linux の `i2c-sh_mobile` と `tsc2007` が行う |
+| `boards/mach-dp10/touch.c`、`Kconfig` | `SH_DP10_TOUCH`（タッチ）。実験用で既定は無効。有効のときだけ、`touch.c` が I2C とタッチ用の変換器のデバイスを、`setup-dp10.c` が割込みを、`clock-dp10.c` が仮の値のクロックを登録する。読み取りは Linux の `i2c-sh_mobile` と `bu21029_ts` が行う |
 | `drivers/i2c/busses/Kconfig` | `I2C_SH_MOBILE` を `CPU_SUBTYPE_DP10` でも選べるようにする |
+| `drivers/input/touchscreen/bu21029_ts.c`（`0007`） | HW ID `0x0249` を受け付ける。`rohm,keep-firmware-config` があるとき、起動時の CFR0〜3 と LDO の書込みを飛ばす |
 
 ### 4.2 メモリ配置と起動の流れ
 
@@ -276,7 +277,7 @@ dp10# _
 | キー入力の全体 | ポーリング構成で、`ls` と `uname -a` に使った小文字（l s u n a m e）と決定のほかのキーが、期待どおりに出るか。空白と `-` を打ったキーはどれか。1 回の押下で複数の文字が出ないか。デバウンスの要否。押し続けのリピート。刻印との対応。根拠: [dp10-keymap.md](dp10-keymap.md) |
 | キー割込みの停止 | 割込みで読む構成が停止した原因は何か。試験版の長押しで、割込みが続くのはなぜか。XD-Y6500 で試験版が止まらないか |
 | 電源キー | 押したときの動作。長押しで電源が切れるか |
-| タッチ | 既定のカーネルは使わない。実験用の `CONFIG_SH_DP10_TOUCH` は実機で未確認で、変換器の種類・番地・割込みは推定。I2C のモジュール停止の解除とピン機能（SCL・SDA・IRQ0・PG0）の設定はせず、ファームウェアの設定のままで使えると仮定している。根拠: [linux-hw-notes.md](linux-hw-notes.md) 7 節 |
+| タッチ | 実験用の `CONFIG_SH_DP10_TOUCH` のドライバが実機で動くか。IRQ0 の割込みが CPU に届くか。XD-Y6500 で同じ部品と換算が通るか。根拠: [linux-hw-notes.md](linux-hw-notes.md) 7 節 |
 | ストレージ（SD） | 大きなファイルの書込みと、起動用のカーネルのファイルの置き換えができるか。XD-Y6500 で読み書きできるか。rootfs は initramfs のみ |
 | 内蔵の追加コンテンツのパス | 開けるパスの形は未解明。内蔵からの読み込みは使っていない |
 | FPU | カーネルのコンテキスト保存は正しいか。直接確かめる試験はしていない。XD-Y6500 で FPU 命令を使うユーザーランドが動くか |
@@ -302,6 +303,7 @@ XD-Y6500 では試していない。
 - タッチ:
   - I2C バス 0 の走査で、応答した番地は 0x40 だけだった。
   - TSC2007 を 0x48 とした試験版のドライバは、応答が無かった。
+  - ユーザー空間の `/dev/mem` から 0x40 の部品を読み、ペンの有無（IRQ0）と座標を確かめた。Linux のドライバでは試していない。
 - ストレージ（SD）:
   - 実験用の `CONFIG_SH_DP10_SDHI` で、読み書きできた。
   - 書込みは 4 KiB のファイル 1 つである。

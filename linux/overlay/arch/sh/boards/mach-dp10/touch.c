@@ -4,73 +4,67 @@
  * only: CONFIG_SH_DP10_TOUCH, default n).
  *
  * This file only registers devices; the I2C bus and the touch
- * converter are driven by the upstream i2c-sh_mobile and tsc2007
- * drivers. Nothing here has been exercised on real hardware.
+ * converter are driven by the upstream i2c-sh_mobile and bu21029_ts
+ * drivers (the latter with linux/patches/0007). The kernel driver path
+ * has not been run on a real device yet.
  *
- * The public notes (docs/linux/linux-hw-notes.md section 7) expect,
- * without having tried it on a device, that pen detection is IRQ0
- * (INTEVT 0x600) plus PG0 at 0xa405012c bit 0 (0 while the pen is
- * down), and that the coordinates are read over the I2C block in
- * the 0xa4470000 range.
+ * Read from user space on the XD-JTY6030 (2026-12-27):
+ *  - I2C block at 0xa4470000 (SH7724 IIC0 layout), module already
+ *    running (MSTPCR1 = 0) as the firmware left it.
+ *  - The converter answers at 0x40 (0x48 does not). It behaves like a
+ *    ROHM BU21029 but reports HW ID 0x0249; the part is not identified.
+ *  - INTREQ00 bit 7 (IRQ0) is 1 exactly while the pen is down. PG0 is
+ *    not needed and is not read.
+ *  - The converter's X is the screen's vertical axis and its Y the
+ *    horizontal one, neither inverted.
+ * Not tried on the XD-Y6500.
  *
- * The rest follows the upstream SH7724 board mach-ecovec24
- * (arch/sh/boards/mach-ecovec24/setup.c), which registers a tsc2007
- * at I2C address 0x48 on IRQ0 (INTEVT 0x600) with level-low sense,
- * and the SH7724 IIC0 assignment
- * (arch/sh/kernel/cpu/sh4a/setup-sh7724.c): base 0x04470000
- * (0xa4470000 in P2, matching the range above) and INTEVT
- * 0xe00-0xe60. That the DP10 peripheral layout follows SH7724 here
- * is an assumption, not a measurement; the DP10 assignments are
- * known to differ from SH7724 for other sources (see
- * setup-dp10.c). The tsc2007 command set (READ_X / READ_Y in
- * drivers/input/touchscreen/tsc2007.h) is the upstream driver's.
- *
- * x_plate_ohms is a placeholder: the value is the one mach-ecovec24
- * uses, and the DP10 panel resistance is unknown. It scales the
- * computed touch resistance, which sets the reported pressure; the
- * driver also drops every sample whose resistance exceeds max_rt
- * (4095 by default), so a wrong value can suppress coordinates and
- * BTN_TOUCH altogether. The I2C input clock is likewise a
- * placeholder (see clock-dp10.c).
- *
- * Unlike mach-ecovec24, nothing here sets up the module clock gate
- * or the pin functions. It assumes the firmware left the IIC0 module
- * running and SCL, SDA, IRQ0 and PG0 on the functions used here. If
- * not, touch fails even if every address and interrupt is right.
- * PG0 is read while its pin function is unknown; SH7724 has IRQ0 on
- * PTZ0, so it gives no precedent for PG0 as the pen state.
+ * Pin functions are not set up: SCL, SDA and IRQ0 are used as the
+ * firmware left them.
  */
 #include <linux/i2c.h>
 #include <linux/init.h>
 #include <linux/interrupt.h>
-#include <linux/io.h>
 #include <linux/kernel.h>
-#include <linux/platform_data/tsc2007.h>
 #include <linux/platform_device.h>
+#include <linux/property.h>
 #include <linux/sh_intc.h>
 
-#define DP10_TOUCH_PG0		((void __iomem *)0xa405012cUL)
+/*
+ * min/size are in the converter's own axes (before the swap) and are
+ * the raw values at the screen edges, from a 5-point calibration of one
+ * unit (528x320 panel; rms error 2.4 pixels):
+ *	screen x = 0.15346 * raw Y - 28.17
+ *	screen y = 0.09043 * raw X - 26.58
+ * size is the upper edge value + 1. Events are not clamped to this
+ * range, so user space has to clamp when it maps them to pixels.
+ *
+ * rohm,x-plate-ohms is a placeholder (the plate resistance is unknown);
+ * it only scales the reported pressure and the driver's rejection of
+ * samples above max pressure. There is no vdd supply and no reset GPIO.
+ */
+static const struct property_entry dp10_touch_props[] = {
+	PROPERTY_ENTRY_U32("rohm,x-plate-ohms", 180),
+	PROPERTY_ENTRY_BOOL("rohm,keep-firmware-config"),
+	PROPERTY_ENTRY_U32("touchscreen-min-x", 294),
+	PROPERTY_ENTRY_U32("touchscreen-size-x", 3823),
+	PROPERTY_ENTRY_U32("touchscreen-min-y", 184),
+	PROPERTY_ENTRY_U32("touchscreen-size-y", 3619),
+	PROPERTY_ENTRY_BOOL("touchscreen-swapped-x-y"),
+	{ }
+};
 
-static int dp10_touch_get_pendown_state(struct device *dev)
-{
-	/* Expected: 0 while the pen is down (linux-hw-notes 7). */
-	return !(__raw_readb(DP10_TOUCH_PG0) & 1);
-}
-
-static struct tsc2007_platform_data dp10_tsc2007_info = {
-	.model			= 2007,
-	/* Placeholder, taken from mach-ecovec24; panel unknown. */
-	.x_plate_ohms		= 180,
-	.get_pendown_state	= dp10_touch_get_pendown_state,
+static const struct software_node dp10_touch_node = {
+	.properties = dp10_touch_props,
 };
 
 static struct i2c_board_info dp10_touch_i2c_clients = {
-	I2C_BOARD_INFO("tsc2007", 0x48),
-	.platform_data	= &dp10_tsc2007_info,
+	I2C_BOARD_INFO("bu21029", 0x40),
+	.swnode		= &dp10_touch_node,
 	.irq		= evt2irq(0x600),	/* IRQ0 */
 };
 
-/* SH7724 IIC0 assignment; assumed to apply to the DP10. */
+/* SH7724 IIC0 layout; transfers and interrupts worked on the XD-JTY6030. */
 static struct resource dp10_iic0_resources[] = {
 	{
 		.name	= "IIC0",
@@ -95,13 +89,13 @@ static int __init dp10_touch_init(void)
 {
 	int ret;
 
-	pr_warn("DP10 touch: experimental, not verified on real hardware\n");
+	pr_warn("DP10 touch: experimental\n");
 
 	ret = i2c_register_board_info(0, &dp10_touch_i2c_clients, 1);
 	if (ret)
 		return ret;
 
-	/* Same sense as mach-ecovec24 uses for its tsc2007 on IRQ0. */
+	/* The pen line is used as a low-level interrupt. */
 	ret = irq_set_irq_type(evt2irq(0x600), IRQ_TYPE_LEVEL_LOW);
 	if (ret)
 		pr_warn("DP10 touch: irq_set_irq_type(IRQ0) failed (%d)\n",

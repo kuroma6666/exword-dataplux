@@ -3,8 +3,8 @@
  * CASIO EX-word DP10 clocks. The CPG is never written: the clock tree is left as the
  * firmware set it. Only a fixed "cpu_clk" is registered, because arch/sh derives
  * loops_per_jiffy (udelay/mdelay) from it. The experimental CONFIG_SH_DP10_USB_ETH (default
- * off) adds a placeholder "usb0" clock, and CONFIG_SH_DP10_SDHI (default off) a placeholder
- * SDHI clock.
+ * off) adds a placeholder "usb0" clock, CONFIG_SH_DP10_SDHI (default off) a placeholder
+ * SDHI clock, and CONFIG_SH_DP10_TOUCH (default off) a placeholder I2C clock.
  *
  * The CPU frequency is not decoded yet, so 100 MHz is only a placeholder. The SoC family goes
  * up to 533 MHz (docs/spec/soc-identification.md). If this machine runs faster than 100 MHz,
@@ -63,8 +63,11 @@ static struct clk dp10_sdhi_clk = {
  * counts stay in the range the driver accepts.
  *
  * The clock has no ops, so enabling it does not release the module
- * stop, as the SH7724 MSTPCR1 bit 9 clock does. The firmware is
- * assumed to have left the IIC0 module running.
+ * stop, as the SH7724 MSTPCR1 bit 9 clock does. The firmware leaves
+ * the IIC0 module running (MSTPCR1 = 0 on the XD-JTY6030). The
+ * firmware uses ICCL = 0x25 and ICCH = 0x19, far smaller than the
+ * counts computed from this rate, so the bus is expected to run
+ * slower than the firmware's.
  */
 #define DP10_I2C_CLK_HZ_PLACEHOLDER	50000000UL
 

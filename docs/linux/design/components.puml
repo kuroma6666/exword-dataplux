@@ -48,7 +48,7 @@ package "HW" as HWP {
   component "LCDC FE940000/FE941000\n+ パネル（MPU 型、528x320）\nVRAM 0x0CA00000" as HLCD <<実機で確認>>
   component "SH-DMAC\nFE008000 帯" as HDMA <<未確認>>
   component "キースキャナ A44B0000 帯\n（ポーリングで読む。\n割込みで読む構成は停止）" as HKEY <<実機で確認>>
-  component "タッチ\nIRQ0 + PG0 + I2C A4470000 帯" as HTCH <<未確認>>
+  component "タッチ\nIRQ0 + I2C A4470000 帯の 0x40" as HTCH <<未確認>>
   component "MMCIF A4CA0000 帯\n（SD・eMMC）" as HMMC <<未確認>>
   component "MMU / キャッシュ\nMMUCR FF000010、CCR FF00001C" as HMMU <<実機で確認>>
   component "SDRAM 0x0C000000〜\n（64MiB は仮定。R4 は検査済み）" as HRAM <<実機で確認>>

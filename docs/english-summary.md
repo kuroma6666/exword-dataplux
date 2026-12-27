@@ -43,7 +43,7 @@ The Japanese documents are the primary text. This page summarizes them.
   - Runs longer than 2 hours 51 minutes, runs under sustained load, and long runs on the XD-Y6500.
   - Large SD writes, replacing the boot kernel file from Linux, and SD access on the XD-Y6500.
   - FPU context saving (no direct test).
-  - Touch.
+  - Touch through the Linux driver (experimental, off by default). The converter, pen line and axes were read from user space on the XD-JTY6030.
   - Power key, backlight, RTC.
   - Most keys.
 - The SoC part number is not determined.

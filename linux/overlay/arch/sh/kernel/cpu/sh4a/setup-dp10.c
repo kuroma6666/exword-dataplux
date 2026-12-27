@@ -5,8 +5,10 @@
  * The INTC has the layout of the SH7724, but the sources differ. Only sources with a known
  * assignment are described, and of those only TMR0 (clock event) has been exercised on the
  * real device. See docs/linux/linux-hw-notes.md.
- * The exception is the experimental CONFIG_SH_DP10_USB_ETH (default off), which adds a USB
- * source. Its assignment is assumed from USB0 on the SH7724.
+ * The exceptions are the experimental options, both default off:
+ * CONFIG_SH_DP10_USB_ETH adds a USB source (assignment assumed from USB0 on the SH7724), and
+ * CONFIG_SH_DP10_TOUCH adds the IIC0 sources and the IRQ0 sense and acknowledge registers
+ * (assignment taken from the SH7724).
  */
 #include <linux/init.h>
 #include <linux/sh_intc.h>
@@ -53,9 +55,10 @@ static struct intc_vect vectors[] __initdata = {
 #endif
 #ifdef CONFIG_SH_DP10_TOUCH
 	/*
-	 * Touch I2C: the SH7724 IIC0 assignment (setup-sh7724.c),
-	 * assumed to apply to the DP10; not confirmed on the real
-	 * device. Described only with CONFIG_SH_DP10_TOUCH so the
+	 * Touch I2C: the SH7724 IIC0 assignment (setup-sh7724.c).
+	 * On the XD-JTY6030, transfers with i2c-sh_mobile raised
+	 * 0xe20-0xe60; 0xe00 (arbitration lost) was not seen.
+	 * Described only with CONFIG_SH_DP10_TOUCH so the
 	 * default kernel does not touch these registers. The
 	 * loader masks IMR0-12 and INTMSK00, so the mask and
 	 * priority entries below are what let the interrupt code
@@ -121,7 +124,9 @@ static struct intc_prio_reg prio_registers[] __initdata = {
 #ifdef CONFIG_SH_DP10_TOUCH
 /*
  * IRQ0 sense and acknowledgement, at the SH7724 ICR1 / INTREQ00
- * positions (setup-sh7724.c), assumed to apply to the DP10. These
+ * positions (setup-sh7724.c). On the XD-JTY6030 the INTREQ00 bit
+ * followed the pen with IRQ0 still masked; delivery of the interrupt
+ * to the CPU has not been tried. These
  * are what let irq_set_irq_type(IRQ0, IRQ_TYPE_LEVEL_LOW) in
  * touch.c take effect and the request be acknowledged; without
  * them the sense cannot be set at all. Only described with
