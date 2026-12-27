@@ -9,6 +9,7 @@
  * source. Its assignment is assumed from USB0 on the SH7724.
  */
 #include <linux/init.h>
+#include <linux/kernel.h>
 #include <linux/sh_intc.h>
 #include <linux/irq.h>
 
@@ -90,5 +91,8 @@ static struct intc_desc intc_desc __initdata = {
 
 void __init plat_irq_setup(void)
 {
-	register_intc_controller(&intc_desc);
+	int ret = register_intc_controller(&intc_desc);
+
+	if (ret)
+		panic("dp10: register_intc_controller failed (%d)\n", ret);
 }
